@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  browserCurrent,
+  createNovel,
+  grab,
+  grabNext,
+  onBatchProgress,
+  onBrowserTitle,
+  onBrowserUrl,
+  saveGrab,
+  setBrowserTop,
+  showView,
+  stopGrab,
+  type BatchProgress,
+  type GrabDone,
+} from "@/lib/ipc";
+import AssignNovelDialog, { type AssignChoice } from "./AssignNovelDialog";
+import BrowserToolbar from "./BrowserToolbar";
+import GrabToast, { type ToastState } from "./GrabToast";
+
+const errorText = (e: unknown, fallback: string) =>
+  (e as { message?: string })?.message ?? (typeof e === "string" ? e : fallback);
+
+/**
+ * The Browse page. The web page itself is a separate native view that Rust places
+ * below `chrome` (toolbar and notices); everything this page draws must stay inside
+ * `chrome`, because the native view covers the rest. Dialogs hide the native view.
+ */
+export default function BrowsePage() {
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [grabbing, setGrabbing] = useState(false);
+  const [batch, setBatch] = useState<BatchProgress | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [assign, setAssign] = useState<GrabDone | null>(null);
+  const chrome = useRef<HTMLDivElement>(null);
+
+  // Show the browser while this page is open; hide it when leaving.
+  useEffect(() => {
+    showView("browse").catch(() => {});
+    browserCurrent()
+      .then((page) => {
+        if (page) {
+          setUrl(page.url);
+          setTitle(page.title);
+        }
+      })
+      .catch(() => {});
+    const unlisten = [
+      onBrowserUrl(setUrl),
+      onBrowserTitle(setTitle),
+      onBatchProgress((p) => {
+        setBatch(p);
+        if (p.finished) setToast({ kind: "batch", progress: p });
+      }),
+    ];
+    return () => {
+      unlisten.forEach((u) => u.then((f) => f()).catch(() => {}));
+      showView("app").catch(() => {});
+    };
+  }, []);
+
+  // Tell Rust where the page view starts: right under the real toolbar height.
+  useLayoutEffect(() => {
+    const el = chrome.current;
+    if (!el) return;
+    const report = () => {
+      const r = el.getBoundingClientRect();
+      setBrowserTop(Math.ceil(r.bottom), Math.floor(r.left)).catch(() => {});
+    };
+    report();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    window.addEventListener("resize", report);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", report);
+    };
+  }, []);
+
+  // The assign dialog can't sit under the native page view, so hide it meanwhile.
+  useEffect(() => {
+    if (!assign) return;
+    showView("app").catch(() => {});
+    return () => {
+      showView("browse").catch(() => {});
+    };
+  }, [assign]);
+
+  const doGrab = useCallback(async () => {
+    setGrabbing(true);
+    setToast(null);
+    try {
+      const done = await grab();
+      if (done.verdict.kind === "garbled") {
+        setToast({ kind: "garbled", reason: done.verdict.reason });
+      } else if (done.chapter) {
+        setToast({
+          kind: "saved",
+          chapterId: done.chapter.id,
+          chapterNumber: done.chapter.number,
+          paragraphs: done.result.paragraphs.length,
+          novelTitle: done.novelTitle,
+        });
+      } else {
+        setAssign(done);
+      }
+    } catch (e) {
+      setToast({ kind: "error", message: errorText(e, "Something went wrong.") });
+    } finally {
+      setGrabbing(false);
+    }
+  }, []);
+
+  async function onAssign(choice: AssignChoice) {
+    if (!assign) return;
+    let novelId: number;
+    let novelTitle: string;
+    let prefix: string | null;
+    if (choice.kind === "new") {
+      const n = await createNovel(choice.novel);
+      novelId = n.id;
+      novelTitle = n.titleEn || n.titleSrc;
+      prefix = null; // already stored by createNovel
+    } else {
+      novelId = choice.novelId;
+      novelTitle = choice.title;
+      prefix = choice.bookUrlPrefix;
+    }
+    const chapter = await saveGrab(novelId, assign.result, prefix);
+    setAssign(null);
+    setToast({
+      kind: "saved",
+      chapterId: chapter.id,
+      chapterNumber: chapter.number,
+      paragraphs: assign.result.paragraphs.length,
+      novelTitle: novelTitle || null,
+    });
+  }
+
+  async function doGrabNext(n: number) {
+    setToast(null);
+    setBatch({ done: 0, total: n, finished: false });
+    try {
+      await grabNext(n);
+    } catch (e) {
+      setBatch(null);
+      setToast({ kind: "error", message: errorText(e, "Couldn't start grabbing.") });
+    }
+  }
+
+  return (
+    <main className="flex-1 min-w-0 h-screen flex flex-col overflow-hidden">
+      <div ref={chrome} className="shrink-0">
+        <BrowserToolbar
+          url={url}
+          grabbing={grabbing}
+          batch={batch}
+          onGrab={doGrab}
+          onGrabNext={doGrabNext}
+          onStop={() => stopGrab().catch(() => {})}
+          onError={(message) => setToast({ kind: "error", message })}
+        />
+        {toast && (
+          <div className="flex justify-end px-[20px] py-[10px] border-b border-[var(--tt-border)] bg-[var(--tt-nav)]">
+            <GrabToast toast={toast} onDismiss={() => setToast(null)} />
+          </div>
+        )}
+      </div>
+
+      {/* Visible only until the first page opens; the page view covers it after that. */}
+      <div className="flex-1 flex items-center justify-center text-[var(--tt-muted)] text-[14px] px-[24px] text-center">
+        {url ? "Loading the page…" : "Type a web address above and press Enter to start browsing."}
+      </div>
+
+      {assign && (
+        <AssignNovelDialog
+          url={assign.result.url}
+          pageTitle={title}
+          chapterTitle={assign.result.title}
+          sample={assign.result.paragraphs.slice(0, 20).join("\n")}
+          onAssign={onAssign}
+          onCancel={() => setAssign(null)}
+        />
+      )}
+    </main>
+  );
+}

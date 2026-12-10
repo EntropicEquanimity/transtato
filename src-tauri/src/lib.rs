@@ -1,6 +1,8 @@
+mod browser;
 mod db;
 mod engines;
 mod error;
+mod grab;
 mod io;
 mod keys;
 mod translate;
@@ -17,6 +19,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            browser::on_startup(&dir);
+            // The main webview must keep filling the window once the browser child is added.
+            if let Some(w) = app.get_webview("main") {
+                let _ = w.set_auto_resize(true);
+            }
+            app.manage(browser::BrowserState::default());
+            app.manage(grab::GrabState::default());
             let db = db::Db::open(&dir.join("transtato.sqlite"))?;
             let today = chrono::Local::now().date_naive();
             db.with(|conn| db::backup::daily(conn, &dir.join("backups"), today).map(|_| ()))?;
@@ -26,7 +35,29 @@ pub fn run() {
             )));
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+                )
+            {
+                browser::layout_browser(window.app_handle());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            browser::open_url,
+            browser::show_view,
+            browser::browser_nav,
+            browser::browser_current,
+            browser::set_browser_top,
+            browser::forget_logins,
+            browser::open_devtools,
+            grab::grab,
+            grab::grab_result,
+            grab::grab_next,
+            grab::stop_grab,
+            grab::save_grab,
             db::get_setting,
             db::set_setting,
             keys::set_engine_key,
@@ -51,6 +82,11 @@ pub fn run() {
             io::export::commands::export_chapter,
             io::export::commands::chapter_as_text,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                browser::on_exit(app);
+            }
+        });
 }

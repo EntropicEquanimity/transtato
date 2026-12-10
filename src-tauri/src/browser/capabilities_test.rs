@@ -1,0 +1,59 @@
+//! Pins the capability lock-down: the browser webview lives inside window `main`, so a
+//! window-scoped capability would hand remote pages every permission of the main UI.
+
+use serde_json::Value;
+use std::path::PathBuf;
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("capabilities")
+}
+
+fn load(name: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir().join(name)).unwrap()).unwrap()
+}
+
+#[test]
+fn browser_capability_only_grab_result() {
+    let c = load("browser.json");
+    assert_eq!(c["permissions"], serde_json::json!(["allow-grab-result"]));
+    assert_eq!(c["webviews"], serde_json::json!(["browser"]));
+    assert_eq!(c["remote"]["urls"], serde_json::json!(["https://*"]));
+    assert!(c.get("windows").is_none());
+}
+
+#[test]
+fn no_capability_uses_windows_key() {
+    let mut seen = 0;
+    for entry in std::fs::read_dir(dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let c: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(
+            c.get("windows").is_none(),
+            "{} uses \"windows\"",
+            path.display()
+        );
+        assert!(
+            c.get("webviews").is_some(),
+            "{} has no \"webviews\"",
+            path.display()
+        );
+        seen += 1;
+    }
+    assert!(seen >= 2);
+    assert_eq!(load("main.json")["webviews"], serde_json::json!(["main"]));
+}
+
+#[test]
+fn main_ui_cannot_report_grab_results() {
+    let set = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("permissions")
+            .join("main-ui.toml"),
+    )
+    .unwrap();
+    assert!(set.contains("\"allow-grab\""));
+    assert!(!set.contains("allow-grab-result"));
+}

@@ -4708,6 +4708,9 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "url",
+ "webview2-com",
+ "windows",
  "wiremock",
  "zip 9.9.0",
 ]
