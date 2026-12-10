@@ -5,6 +5,7 @@ import {
   exportChapter,
   getChapter,
   getSetting,
+  listNovels,
   pickFolder,
   setChapterStatus,
   setSetting,
@@ -13,10 +14,13 @@ import {
   type ChapterStatus,
   type ExportFormat,
   type ExportMode,
+  type Lang,
 } from "@/lib/ipc";
 import { statusLabels } from "@/features/library/ChapterTable";
 import ChapterView from "./ChapterView";
 import TranslatePanel from "./TranslatePanel";
+import PostPreviewDialog from "@/features/wordpress/PostPreviewDialog";
+import { buildPostPlan, type PostPlan } from "@/features/wordpress/post";
 import QuickTranslate from "./QuickTranslateButton";
 import { selectionReducer } from "./selection";
 
@@ -34,8 +38,28 @@ export default function TranslatePage() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelRun, setPanelRun] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [sourceLang, setSourceLang] = useState<Lang>("zh");
+  const [postPlan, setPostPlan] = useState<PostPlan | null>(null);
   const [resolving, setResolving] = useState(id === null);
   const navigate = useNavigate();
+  const novelId = detail?.chapter.novelId;
+
+  // The novel's language picks the narration voice.
+  useEffect(() => {
+    if (novelId === undefined) return;
+    let live = true;
+    (async () => {
+      try {
+        const found = (await listNovels()).find((n) => n.id === novelId);
+        if (live && found) setSourceLang(found.sourceLang);
+      } catch {
+        /* keep the default */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [novelId]);
 
   // No chapter in the address: reopen the last one, if the user wants that.
   useEffect(() => {
@@ -146,6 +170,17 @@ export default function TranslatePage() {
     }
   }
 
+  async function openPostPreview() {
+    setNotice(null);
+    try {
+      const novel = (await listNovels()).find((n) => n.id === chapter.novelId);
+      if (!novel) throw new Error("novel missing");
+      setPostPlan(buildPostPlan(novel, chapter, paragraphs));
+    } catch {
+      setNotice("Couldn't load this novel's details for the post.");
+    }
+  }
+
   async function changeStatus(status: ChapterStatus) {
     try {
       await setChapterStatus(chapter.id, status);
@@ -182,6 +217,15 @@ export default function TranslatePage() {
           </label>
           <button type="button" className={outline} onClick={copyDraft}>
             Copy draft
+          </button>
+          <button
+            type="button"
+            className={`${outline} disabled:opacity-50`}
+            disabled={drafted === 0}
+            title={drafted === 0 ? "Translate or write some drafts first" : "Fill in a new WordPress post"}
+            onClick={openPostPreview}
+          >
+            Create new post
           </button>
           <button type="button" data-tour="export-button" className={outline} onClick={doExport}>
             Export
@@ -225,6 +269,7 @@ export default function TranslatePage() {
             paragraphs={paragraphs}
             selected={selected}
             showDrafts={showDrafts}
+            sourceLang={sourceLang}
             onSelect={(index, shift) =>
               dispatch({ type: shift ? "shiftClick" : "click", index })
             }
@@ -240,6 +285,7 @@ export default function TranslatePage() {
           onClose={() => setPanelOpen(false)}
         />
       )}
+      {postPlan && <PostPreviewDialog plan={postPlan} onCancel={() => setPostPlan(null)} />}
     </main>
   );
 }

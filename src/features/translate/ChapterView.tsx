@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { updateChapterMeta, type Chapter, type Paragraph } from "@/lib/ipc";
+import { getSetting, setSetting, updateChapterMeta, type Chapter, type Lang, type Paragraph } from "@/lib/ipc";
+import { useNarration } from "@/features/narration/useNarration";
+import NarrationIntro from "@/features/narration/NarrationIntro";
 
 const field =
   "px-[8px] py-[5px] rounded-[8px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)] text-[14px]";
@@ -121,6 +123,7 @@ export default function ChapterView({
   selected,
   showDrafts,
   onSelect,
+  sourceLang = "zh",
 }: {
   chapter: Chapter;
   onChapterChange: (c: Chapter) => void;
@@ -128,7 +131,10 @@ export default function ChapterView({
   selected: number[];
   showDrafts: boolean;
   onSelect: (index: number, shift: boolean) => void;
+  sourceLang?: Lang;
 }) {
+  const narration = useNarration();
+  const [intro, setIntro] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
     count: paragraphs.length,
@@ -139,6 +145,35 @@ export default function ChapterView({
   });
   const chosen = new Set(selected);
 
+  useEffect(() => {
+    if (narration.speakingId === null) return;
+    const i = paragraphs.findIndex((p) => p.id === narration.speakingId);
+    if (i >= 0) virtual.scrollToIndex(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [narration.speakingId]);
+
+  // Switching chapter stops the reading.
+  useEffect(() => narration.stop, [chapter.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function toggleRead() {
+    if (narration.speakingId !== null) return narration.stop();
+    const sorted = [...selected].sort((a, b) => a - b);
+    const from = sorted.length === 1 ? paragraphs.slice(sorted[0]) : sorted.length > 1 ? sorted.map((i) => paragraphs[i]).filter(Boolean) : paragraphs;
+    narration.play(from, sourceLang);
+    let seen = true;
+    try {
+      seen = await getSetting<boolean>("narrationIntroSeen", false);
+    } catch {
+      seen = true;
+    }
+    if (!seen) setIntro(true);
+  }
+
+  function closeIntro() {
+    setIntro(false);
+    void setSetting("narrationIntroSeen", true).catch(() => {});
+  }
+
   return (
     <div
       ref={scroller}
@@ -146,6 +181,18 @@ export default function ChapterView({
       className="h-full overflow-y-auto px-[28px] py-[16px]"
     >
       <TitleRow chapter={chapter} onChange={onChapterChange} />
+      <div className="max-w-[760px] flex justify-end mb-[6px]">
+        <button
+          type="button"
+          onClick={() => void toggleRead()}
+          className="px-[12px] py-[6px] rounded-[8px] border border-[var(--tt-border)] text-[13px] text-[var(--tt-text)]"
+        >
+          {narration.speakingId !== null ? "Stop reading" : "Read aloud"}
+        </button>
+      </div>
+      {(intro || narration.missingVoice) && (
+        <NarrationIntro lang={sourceLang} missingVoice={narration.missingVoice} onClose={closeIntro} />
+      )}
       <article
         aria-label="Chapter text"
         className="relative max-w-[760px]"
@@ -154,6 +201,7 @@ export default function ChapterView({
         {virtual.getVirtualItems().map((item) => {
           const p = paragraphs[item.index];
           const on = chosen.has(item.index);
+          const reading = narration.speakingId === p.id;
           return (
             <div
               key={p.id}
@@ -169,8 +217,12 @@ export default function ChapterView({
                 onClick={(e) => onSelect(item.index, e.shiftKey)}
                 className="block w-full text-left px-[14px] py-[10px] rounded-[10px] border"
                 style={{
-                  borderColor: on ? "var(--tt-accent)" : "transparent",
-                  background: on ? "color-mix(in srgb, var(--tt-accent) 14%, transparent)" : "transparent",
+                  borderColor: on || reading ? "var(--tt-accent)" : "transparent",
+                  background: on
+                    ? "color-mix(in srgb, var(--tt-accent) 14%, transparent)"
+                    : reading
+                      ? "color-mix(in srgb, var(--tt-accent) 8%, transparent)"
+                      : "transparent",
                 }}
               >
                 <span

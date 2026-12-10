@@ -4,7 +4,7 @@ import * as ipc from "@/lib/ipc";
 import type { Chapter, Paragraph } from "@/lib/ipc";
 import ChapterView from "./ChapterView";
 
-vi.mock("@/lib/ipc", () => ({ updateChapterMeta: vi.fn() }));
+vi.mock("@/lib/ipc", () => ({ updateChapterMeta: vi.fn(), getSetting: vi.fn().mockResolvedValue(true), setSetting: vi.fn() }));
 
 const chap: Chapter = {
   id: 1, novelId: 1, number: 5, titleSrc: "第五章", titleEn: "Five", url: null,
