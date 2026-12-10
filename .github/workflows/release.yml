@@ -26,18 +26,18 @@ jobs:
       - run: npx vitest run
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
-  release:
+  # One draft release up front: parallel build jobs that each create their own release
+  # end up with duplicate releases and split update files.
+  create-release:
     needs: check
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
-
       - name: Work out the version
         id: ver
         shell: bash
@@ -49,6 +49,29 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if [[ "$v" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
 
+      - name: Create the draft release
+        id: create
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.ver.outputs.version }}
+          PRE: ${{ steps.ver.outputs.prerelease }}
+        run: |
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases"             -f tag_name="v$V" -f target_commitish="$GITHUB_SHA" -f name="Transtato v$V"             -f body="Install with the Transtato_${V}_x64-setup.exe file below. See the README for the 'Windows protected your PC' step."             -F draft=true -F prerelease="$PRE" --jq .id)
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: create-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -56,7 +79,7 @@ jobs:
 
       - name: Write the version into the project files
         shell: bash
-        run: node scripts/set-version.mjs "${{ steps.ver.outputs.version }}"
+        run: node scripts/set-version.mjs "${{ needs.create-release.outputs.version }}"
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -77,11 +100,29 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v${{ steps.ver.outputs.version }}
-          releaseName: "Transtato v${{ steps.ver.outputs.version }}"
-          releaseBody: "Install with the Transtato_${{ steps.ver.outputs.version }}_x64-setup.exe file below. See the README for the 'Windows protected your PC' step."
-          releaseDraft: false
-          prerelease: ${{ steps.ver.outputs.prerelease == 'true' }}
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           includeUpdaterJson: true
           # MSI can't take versions like 0.1.0-beta.1, and NSIS is the planned per-user installer.
           args: ${{ matrix.os == 'windows-latest' && '--bundles nsis' || '' }}
+
+  # Publish only once the Windows installer and its update entry are there, so the
+  # updater never sees a release without them. Runs even if another platform failed.
+  publish-release:
+    needs: [create-release, release]
+    if: always() && needs.create-release.result == 'success'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the Windows files and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[].name')
+          echo "$names"
+          echo "$names" | grep -q 'x64-setup.exe.sig$' || { echo "No signed Windows installer; leaving the release as a draft."; exit 1; }
+          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | select(.name=="latest.json") | .url')
+          gh api -H "Accept: application/octet-stream" "$url" | grep -q '"windows-x86_64"' || { echo "latest.json has no Windows entry; leaving the release as a draft."; exit 1; }
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false --jq '.html_url'
