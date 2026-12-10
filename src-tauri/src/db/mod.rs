@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod library;
 pub mod migrations;
 pub mod settings;
 
