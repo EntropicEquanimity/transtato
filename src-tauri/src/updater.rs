@@ -333,7 +333,10 @@ pub async fn go_back(app: AppHandle) -> Result<String, AppError> {
     let dir = app.path().app_data_dir().map_err(|e| AppError::Io(e.to_string()))?;
     write_marker(&dir, &current)?;
     add_skipped(&app.state::<Db>(), &current)?;
+    // Same flags the updater uses: passive (progress bar, no clicks), update mode (never
+    // uninstalls or touches app data), and relaunch the app when done.
     std::process::Command::new(&tmp)
+        .args(["/P", "/UPDATE", "/R"])
         .spawn()
         .map_err(|e| AppError::Invalid(format!("Couldn't start the installer. ({e})")))?;
     let target = release.tag_name.trim_start_matches('v').to_string();
