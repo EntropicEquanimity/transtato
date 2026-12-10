@@ -19,7 +19,8 @@ use crate::error::{AppError, AppResult};
 
 pub const STABLE_ENDPOINT: &str =
     "https://github.com/EntropicEquanimity/transtato/releases/latest/download/latest.json";
-const RELEASES_API: &str = "https://api.github.com/repos/EntropicEquanimity/transtato/releases";
+// per_page matters: without it GitHub answers this Accept header with 502 (seen 2026-12-10).
+const RELEASES_API: &str = "https://api.github.com/repos/EntropicEquanimity/transtato/releases?per_page=30";
 const MARKER_FILE: &str = "restore-on-launch.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -66,7 +67,9 @@ fn parse_version(s: &str) -> Option<semver::Version> {
 /// `releases` is in the GitHub API order (newest first).
 pub fn choose_endpoint(beta: bool, releases: &[GhRelease]) -> Option<Url> {
     if !beta {
-        return Url::parse(STABLE_ENDPOINT).ok();
+        // GitHub's /releases/latest skips pre-releases: with no stable release yet there is nothing to offer.
+        let has_stable = releases.iter().any(|r| !r.draft && !r.prerelease);
+        return if has_stable { Url::parse(STABLE_ENDPOINT).ok() } else { None };
     }
     releases
         .iter()
@@ -217,7 +220,7 @@ fn add_skipped(db: &Db, version: &str) -> AppResult<()> {
 // ---------- network ----------
 
 fn net_err(e: impl std::fmt::Display) -> AppError {
-    AppError::Io(format!("Couldn't reach the update server. Check your internet connection. ({e})"))
+    AppError::Invalid(format!("Couldn't reach the update server. Check your internet connection. ({e})"))
 }
 
 async fn fetch_releases() -> AppResult<Vec<GhRelease>> {
@@ -236,8 +239,9 @@ async fn fetch_releases() -> AppResult<Vec<GhRelease>> {
 }
 
 async fn find_update(app: &AppHandle) -> AppResult<Option<tauri_plugin_updater::Update>> {
-    let beta = read_beta(&app.state::<Db>());
-    let releases = if beta { fetch_releases().await? } else { Vec::new() };
+    // A beta build follows betas even with the switch off, or it could never update.
+    let beta = read_beta(&app.state::<Db>()) || app.package_info().version.to_string().contains('-');
+    let releases = fetch_releases().await?;
     let Some(endpoint) = choose_endpoint(beta, &releases) else {
         return Ok(None);
     };
@@ -279,7 +283,7 @@ async fn install(app: &AppHandle, update: tauri_plugin_updater::Update) -> AppRe
     update
         .download_and_install(|_, _| {}, || {})
         .await
-        .map_err(|e| AppError::Io(format!("The update couldn't be installed. ({e})")))?;
+        .map_err(|e| AppError::Invalid(format!("The update couldn't be installed. ({e})")))?;
     app.restart()
 }
 
@@ -331,7 +335,7 @@ pub async fn go_back(app: AppHandle) -> Result<String, AppError> {
     add_skipped(&app.state::<Db>(), &current)?;
     std::process::Command::new(&tmp)
         .spawn()
-        .map_err(|e| AppError::Io(format!("Couldn't start the installer. ({e})")))?;
+        .map_err(|e| AppError::Invalid(format!("Couldn't start the installer. ({e})")))?;
     let target = release.tag_name.trim_start_matches('v').to_string();
     app.exit(0);
     Ok(target)
@@ -390,9 +394,11 @@ mod tests {
 
     #[test]
     fn choose_endpoint_stable() {
-        let rels = vec![rel("v0.2.0-beta.1", true, &["latest.json"])];
+        let betas = vec![rel("v0.2.0-beta.1", true, &["latest.json"])];
+        assert_eq!(choose_endpoint(false, &betas), None, "no stable release yet");
+        assert_eq!(choose_endpoint(false, &[]), None);
+        let rels = vec![rel("v0.2.0-beta.1", true, &["latest.json"]), rel("v0.1.0", false, &["latest.json"])];
         assert_eq!(choose_endpoint(false, &rels).unwrap().as_str(), STABLE_ENDPOINT);
-        assert_eq!(choose_endpoint(false, &[]).unwrap().as_str(), STABLE_ENDPOINT);
     }
 
     #[test]
