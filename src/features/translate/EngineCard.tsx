@@ -68,7 +68,7 @@ export default function EngineCard({
               <mark
                 key={i}
                 className="rounded-[3px] px-[2px]"
-                style={{ background: "rgba(242,181,68,0.22)", color: "var(--tt-ink)" }}
+                style={{ background: "color-mix(in srgb, var(--tt-accent) 22%, transparent)", color: "var(--tt-ink)" }}
               >
                 {s.text}
               </mark>

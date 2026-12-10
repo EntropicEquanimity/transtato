@@ -1,11 +1,22 @@
+import { useEffect, useState } from "react";
 import { palettes, themeLabels, type ThemeName } from "@/theme/palettes";
 import { useTheme } from "@/theme/ThemeProvider";
-import { setSetting } from "@/lib/ipc";
+import { getSetting, setSetting } from "@/lib/ipc";
 
 const names = Object.keys(palettes) as ThemeName[];
 
 export default function AppearanceTab() {
   const { theme, setTheme } = useTheme();
+  const [highlights, setHighlights] = useState(true);
+
+  useEffect(() => {
+    getSetting<boolean>("diffHighlights", true).then(setHighlights).catch(() => {});
+  }, []);
+
+  function toggleHighlights(on: boolean) {
+    setHighlights(on);
+    setSetting("diffHighlights", on).catch(() => {});
+  }
 
   function pick(name: ThemeName) {
     setSetting("theme", name).catch(() => {});
@@ -53,6 +64,15 @@ export default function AppearanceTab() {
           );
         })}
       </div>
+      <label className="mt-[18px] flex items-center gap-[10px] text-[14px]">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={highlights}
+          onChange={(e) => toggleHighlights(e.target.checked)}
+        />
+        Highlight where engines disagree
+      </label>
     </div>
   );
 }

@@ -89,7 +89,7 @@ export async function applyDrop(
   return false;
 }
 
-const TINTS = ["#F2B544", "#7EDDB0", "#8FB8FF", "#E79AC0", "#B7A4F5", "#F28C6B"];
+const TINTS = ["#8B8CF8", "#7EDDB0", "#8FB8FF", "#E79AC0", "#B7A4F5", "#F28C6B"];
 
 export function tintFor(title: string): string {
   let h = 0;

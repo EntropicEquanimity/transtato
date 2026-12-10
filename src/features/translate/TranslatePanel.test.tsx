@@ -28,9 +28,9 @@ const para = (id: number): Paragraph => ({
 
 let emit: (e: TranslationEvent) => void = () => {};
 
-function setup(selected = [para(1), para(2)], onInserted = vi.fn()) {
+function setup(selected = [para(1), para(2)], onInserted = vi.fn(), settings: Record<string, unknown> = {}) {
   vi.mocked(ipc.getSetting).mockImplementation(async (k: string, d: unknown) =>
-    (k === "googleNoticeSeen" ? true : d) as never
+    (k === "googleNoticeSeen" ? true : k in settings ? settings[k] : d) as never
   );
   vi.mocked(ipc.setSetting).mockResolvedValue(undefined);
   vi.mocked(ipc.listEngines).mockResolvedValue(engines);
@@ -70,6 +70,18 @@ describe("TranslatePanel", () => {
     });
     expect(screen.getAllByTestId("engine-card")).toHaveLength(2);
     expect(Array.from(document.querySelectorAll("mark")).map((m) => m.textContent?.trim())).toEqual(["boy", "man"]);
+  });
+
+  it("diff highlights off renders no marks", async () => {
+    setup([para(1)], vi.fn(), { diffHighlights: false, enginesShown: 2 });
+    await screen.findByText("Google Translate");
+    await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["google_free", "deepl"]));
+    act(() => {
+      emit({ engineId: "google_free", paragraphId: 1, text: "The boy did" });
+      emit({ engineId: "deepl", paragraphId: 1, text: "The man did" });
+    });
+    expect(screen.getAllByTestId("engine-card")).toHaveLength(2);
+    expect(document.querySelector("mark")).toBeNull();
   });
 
   it("keeps results that arrived and explains a blocked Google", async () => {

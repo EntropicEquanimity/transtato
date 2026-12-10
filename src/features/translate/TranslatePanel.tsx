@@ -35,6 +35,7 @@ export default function TranslatePanel({
 }) {
   const [engines, setEngines] = useState<EngineInfo[] | null>(null);
   const [n, setN] = useState(1);
+  const [highlights, setHighlights] = useState(true);
   const [noticeOk, setNoticeOk] = useState(false);
   const [draft, setDraft] = useState("");
   const [usedEngine, setUsedEngine] = useState<string | null>(null);
@@ -46,11 +47,13 @@ export default function TranslatePanel({
     let live = true;
     (async () => {
       try {
-        const [list, shown] = await Promise.all([
+        const [list, shown, hl] = await Promise.all([
           listEngines(),
           getSetting<number>("enginesShown", 1),
+          getSetting<boolean>("diffHighlights", true),
         ]);
         if (!live) return;
+        setHighlights(hl);
         setN(Math.min(4, Math.max(1, shown)));
         setEngines(list);
       } catch {
@@ -99,7 +102,7 @@ export default function TranslatePanel({
 
   const withText = view.filter((v) => v.text);
   const segmentsFor = new Map<string, Segment[]>();
-  if (n >= 2 && withText.length >= 2) {
+  if (highlights && n >= 2 && withText.length >= 2) {
     const segs = diffHighlights(withText.map((v) => v.text));
     withText.forEach((v, i) => segmentsFor.set(v.engine.id, segs[i]));
   }

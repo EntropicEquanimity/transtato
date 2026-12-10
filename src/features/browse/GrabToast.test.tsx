@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import GrabToast, { type ToastState } from "./GrabToast";
@@ -8,16 +8,16 @@ function Where() {
 }
 
 function setup(toast: ToastState) {
-  const onDismiss = vi.fn();
+  const onClose = vi.fn();
   render(
     <MemoryRouter initialEntries={["/browse"]}>
       <Routes>
-        <Route path="/browse" element={<GrabToast toast={toast} onDismiss={onDismiss} />} />
+        <Route path="/browse" element={<GrabToast toast={toast} onClose={onClose} />} />
         <Route path="/translate/:id" element={<Where />} />
       </Routes>
     </MemoryRouter>
   );
-  return onDismiss;
+  return onClose;
 }
 
 const saved: ToastState = {
@@ -29,6 +29,28 @@ const saved: ToastState = {
 };
 
 describe("GrabToast", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("closes after 5 seconds", () => {
+    vi.useFakeTimers();
+    const onClose = setup(saved);
+    act(() => vi.advanceTimersByTime(4999));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses while hovered", () => {
+    vi.useFakeTimers();
+    const onClose = setup(saved);
+    fireEvent.mouseEnter(screen.getByRole("status"));
+    act(() => vi.advanceTimersByTime(10000));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseLeave(screen.getByRole("status"));
+    act(() => vi.advanceTimersByTime(5000));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("says what was grabbed", () => {
     setup(saved);
     expect(screen.getByText("Chapter 13 grabbed")).toBeInTheDocument();
@@ -42,9 +64,9 @@ describe("GrabToast", () => {
   });
 
   it("Keep browsing dismisses", async () => {
-    const onDismiss = setup(saved);
+    const onClose = setup(saved);
     await userEvent.click(screen.getByRole("button", { name: "Keep browsing" }));
-    expect(onDismiss).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
   it("a garbled grab warns and offers no Translate now", () => {

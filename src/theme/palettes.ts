@@ -11,8 +11,8 @@ export const themeLabels: Record<ThemeName, string> = {
 
 /** Exactly the palettes approved in the mockup (Settings > Appearance). */
 export const palettes: Record<ThemeName, Palette> = {
-  light: { bg: "#F6F7F9", panel: "#FFFFFF", nav: "#EEF0F3", border: "#D5D9E0", text: "#15181D", muted: "#555C68", accent: "#F2B544", onAccent: "#1A1408", ink: "#8A5A00", sel: "#E2E5EA" },
-  dark: { bg: "#0F1115", panel: "#161920", nav: "#13161C", border: "#2A2F38", text: "#E6E8EC", muted: "#AEB4BF", accent: "#F2B544", onAccent: "#1A1408", ink: "#F2C66B", sel: "#20242C" },
+  light: { bg: "#F6F7F9", panel: "#FFFFFF", nav: "#EEF0F3", border: "#D5D9E0", text: "#15181D", muted: "#555C68", accent: "#5B5BD6", onAccent: "#FFFFFF", ink: "#3E3EB8", sel: "#E2E5EA" },
+  dark: { bg: "#0F1115", panel: "#161920", nav: "#13161C", border: "#2A2F38", text: "#E6E8EC", muted: "#AEB4BF", accent: "#8B8CF8", onAccent: "#0B0B24", ink: "#A9AAFF", sel: "#20242C" },
   highContrast: { bg: "#000000", panel: "#000000", nav: "#000000", border: "#FFFFFF", text: "#FFFFFF", muted: "#FFFFFF", accent: "#FFE500", onAccent: "#000000", ink: "#FFE500", sel: "#333333" },
   green: { bg: "#0E1512", panel: "#141D19", nav: "#111915", border: "#2A3B33", text: "#E4EEE9", muted: "#A6B8AF", accent: "#5CD69A", onAccent: "#06150E", ink: "#7EE3B1", sel: "#1B2822" },
   blue: { bg: "#0D1220", panel: "#131A2B", nav: "#101626", border: "#2A3550", text: "#E4E9F3", muted: "#A5B0C6", accent: "#6EA8FE", onAccent: "#06122A", ink: "#8DBBFF", sel: "#1A2338" },

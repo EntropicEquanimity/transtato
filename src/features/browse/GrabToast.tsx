@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { BatchProgress, BatchStopReason } from "@/lib/ipc";
 
@@ -26,15 +27,33 @@ function Badge({ ok }: { ok: boolean }) {
     <span
       aria-hidden="true"
       className="w-[22px] h-[22px] rounded-full flex items-center justify-center text-[13px] shrink-0"
-      style={ok ? { background: "#11291F", color: "#7EDDB0" } : { background: "#2E2412", color: "#F2B544" }}
+      style={ok ? { background: "#11291F", color: "#7EDDB0" } : { background: "var(--tt-sel)", color: "var(--tt-ink)" }}
     >
       {ok ? "✓" : "!"}
     </span>
   );
 }
 
-export default function GrabToast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void }) {
+export default function GrabToast({
+  toast,
+  onClose,
+  autoHideMs = 5000,
+}: {
+  toast: ToastState;
+  onClose: () => void;
+  autoHideMs?: number;
+}) {
   const navigate = useNavigate();
+  const [hovered, setHovered] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  // Hide after autoHideMs; hovering pauses the clock and leaving restarts it.
+  useEffect(() => {
+    if (hovered || autoHideMs <= 0) return;
+    const id = setTimeout(() => closeRef.current(), autoHideMs);
+    return () => clearTimeout(id);
+  }, [hovered, autoHideMs, toast]);
 
   let ok = true;
   let heading: string;
@@ -77,14 +96,16 @@ export default function GrabToast({ toast, onDismiss }: { toast: ToastState; onD
   return (
     <div
       role="status"
-      className="w-[360px] max-w-full box-border p-[14px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] shadow-lg flex flex-col gap-[10px]"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      className="animate-in slide-in-from-bottom-4 fade-in duration-200 w-[360px] max-w-full box-border p-[14px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] shadow-lg flex flex-col gap-[10px]"
     >
       <div className="flex items-center gap-[8px]">
         <Badge ok={ok} />
         <span className="font-semibold">{heading}</span>
         <button
           type="button"
-          onClick={onDismiss}
+          onClick={onClose}
           aria-label="Dismiss"
           className="ml-auto border-0 bg-transparent text-[var(--tt-muted)] text-[16px]"
         >
@@ -104,7 +125,7 @@ export default function GrabToast({ toast, onDismiss }: { toast: ToastState; onD
         )}
         <button
           type="button"
-          onClick={onDismiss}
+          onClick={onClose}
           className="flex-1 p-[9px] rounded-[8px] border border-[var(--tt-border)] bg-transparent text-[var(--tt-text)]"
         >
           Keep browsing

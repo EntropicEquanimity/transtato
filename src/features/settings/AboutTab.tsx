@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { appVersion, openExternal } from "@/lib/ipc";
+import logo from "@/assets/transtato-logo.png";
 import UpdateCheck from "./UpdateCheck";
 
 export const SPONSOR_URL = "https://www.instagram.com/buildwithliann/";
@@ -27,6 +28,7 @@ export default function AboutTab() {
 
   return (
     <div className="max-w-[760px] flex flex-col gap-[16px]">
+      <img src={logo} alt="Transtato" className="max-w-[220px] w-full h-auto" />
       <div className="flex items-center gap-[14px] p-[16px] rounded-[12px] bg-[var(--tt-panel)] border border-[var(--tt-border)]">
         <div
           aria-hidden
@@ -40,6 +42,10 @@ export default function AboutTab() {
         </div>
         <UpdateCheck label="Check for updates" />
       </div>
+
+      <p className="text-[13px] text-[var(--tt-muted)]">
+        Transtato works with text only: webtoons, manga and manhwa aren't supported.
+      </p>
 
       <div className="p-[16px] rounded-[12px] bg-[var(--tt-panel)] border border-[var(--tt-border)] flex flex-col gap-[4px]">
         <span className="text-[11px] tracking-wider text-[var(--tt-muted)]">SPONSORED BY</span>

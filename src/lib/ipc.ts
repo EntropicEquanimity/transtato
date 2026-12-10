@@ -308,9 +308,9 @@ export function browserNav(action: "back" | "forward" | "reload"): Promise<void>
 export function browserCurrent(): Promise<BrowserPage | null> {
   return invoke("browser_current");
 }
-/** Where the browser starts: below the toolbar (`top`) and right of the sidebar (`left`). */
-export function setBrowserTop(top: number, left: number): Promise<void> {
-  return invoke("set_browser_top", { top, left });
+/** Where the browser starts: below the toolbar (`top`), right of the sidebar (`left`), with `bottom` px left free under it. */
+export function setBrowserTop(top: number, left: number, bottom?: number): Promise<void> {
+  return invoke("set_browser_top", { top, left, bottom });
 }
 export function openDevtools(): Promise<void> {
   return invoke("open_devtools");

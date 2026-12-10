@@ -1,10 +1,13 @@
 # Transtato
 
+<img src="src-tauri/icons/source/transtato-logo.png" alt="Transtato" width="220">
+
 A desktop helper for web novel translators. It runs entirely on your own computer, with no account and no server of ours.
 
 - Compare several machine translators side by side (DeepL, Google, Gemini, Claude, local models and more), with the differences highlighted.
 - Grab raw chapters from the page you have open, including sites you log into.
 - Keep names and terms consistent with a glossary for each novel.
+- Works with text only: webtoons, manga and manhwa aren't supported.
 - Later: edit, proofread and publish to WordPress, Patreon and Ko-fi from the same app.
 
 **Status:** early development; the first test releases are beta versions. See [the design](docs/superpowers/specs/2026-12-10-transtato-design.md).

@@ -39,6 +39,9 @@ export default function BrowsePage() {
   const [assign, setAssign] = useState<GrabDone | null>(null);
   const [marks, setMarks] = useState<Bookmark[]>([]);
   const chrome = useRef<HTMLDivElement>(null);
+  const toastBox = useRef<HTMLDivElement>(null);
+  // Room the page view must leave under it so the pop-up isn't covered by the native view.
+  const [toastRoom, setToastRoom] = useState(0);
 
   const reloadMarks = useCallback(() => {
     listBookmarks().then(setMarks).catch(() => {});
@@ -76,7 +79,7 @@ export default function BrowsePage() {
     if (!el) return;
     const report = () => {
       const r = el.getBoundingClientRect();
-      setBrowserTop(Math.ceil(r.bottom), Math.floor(r.left)).catch(() => {});
+      setBrowserTop(Math.ceil(r.bottom), Math.floor(r.left), toastRoom).catch(() => {});
     };
     report();
     if (typeof ResizeObserver === "undefined") return;
@@ -87,7 +90,22 @@ export default function BrowsePage() {
       ro.disconnect();
       window.removeEventListener("resize", report);
     };
-  }, []);
+  }, [toastRoom]);
+
+  // While the pop-up shows, shrink the page view from the bottom by its height plus 16 px.
+  useLayoutEffect(() => {
+    const el = toastBox.current;
+    if (!toast || !el) {
+      setToastRoom(0);
+      return;
+    }
+    const measure = () => setToastRoom(Math.ceil(el.getBoundingClientRect().height) + 16);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [toast]);
 
   // The assign dialog can't sit under the native page view, so hide it meanwhile.
   useEffect(() => {
@@ -184,12 +202,13 @@ export default function BrowsePage() {
           onChanged={reloadMarks}
           onError={(message) => setToast({ kind: "error", message })}
         />
-        {toast && (
-          <div className="flex justify-end px-[20px] py-[10px] border-b border-[var(--tt-border)] bg-[var(--tt-nav)]">
-            <GrabToast toast={toast} onDismiss={() => setToast(null)} />
-          </div>
-        )}
       </div>
+
+      {toast && (
+        <div ref={toastBox} className="fixed bottom-[16px] right-[16px] z-30">
+          <GrabToast toast={toast} onClose={() => setToast(null)} />
+        </div>
+      )}
 
       {/* Visible only until the first page opens; the page view covers it after that. */}
       <div className="flex-1 flex items-center justify-center text-[var(--tt-muted)] text-[14px] px-[24px] text-center">

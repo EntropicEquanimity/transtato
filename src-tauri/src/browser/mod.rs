@@ -58,6 +58,8 @@ pub fn normalize_url(input: &str) -> AppResult<url::Url> {
 struct Bounds {
     top: f64,
     left: f64,
+    /// Space left free under the page (for a pop-up the page view would otherwise cover).
+    bottom: f64,
 }
 
 pub struct BrowserState {
@@ -80,6 +82,7 @@ impl Default for BrowserState {
             bounds: Mutex::new(Bounds {
                 top: 52.0,
                 left: 220.0,
+                bottom: 0.0,
             }),
             current: Mutex::new(CurrentPage::default()),
             loads: watch::channel(0).0,
@@ -107,7 +110,7 @@ pub fn layout_browser(app: &AppHandle) {
     let _ = view.set_position(LogicalPosition::new(b.left, b.top));
     let _ = view.set_size(LogicalSize::new(
         (w - b.left).max(1.0),
-        (h - b.top).max(1.0),
+        (h - b.top - b.bottom).max(1.0),
     ));
 }
 
@@ -177,7 +180,7 @@ pub fn ensure_browser(app: &AppHandle, url: url::Url) -> AppResult<()> {
         .add_child(
             builder,
             LogicalPosition::new(b.left, b.top),
-            LogicalSize::new((w - b.left).max(1.0), (h - b.top).max(1.0)),
+            LogicalSize::new((w - b.left).max(1.0), (h - b.top - b.bottom).max(1.0)),
         )
         .map_err(|e| AppError::Invalid(e.to_string()))?;
 
@@ -234,13 +237,15 @@ pub fn browser_current(
 }
 
 /// The UI reports where the browser should start: below the real toolbar height (`top`)
-/// and right of the sidebar (`left`), in CSS pixels.
+/// and right of the sidebar (`left`), in CSS pixels. `bottom` leaves that much room under
+/// the page (0 when left out).
 #[tauri::command]
 pub fn set_browser_top(
     app: AppHandle,
     state: tauri::State<'_, BrowserState>,
     top: f64,
     left: Option<f64>,
+    bottom: Option<f64>,
 ) -> Result<(), AppError> {
     if !top.is_finite() || top < 0.0 {
         return Err(AppError::Invalid("Bad toolbar height".into()));
@@ -251,6 +256,7 @@ pub fn set_browser_top(
         if let Some(l) = left.filter(|l| l.is_finite() && *l >= 0.0) {
             b.left = l;
         }
+        b.bottom = bottom.filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
     }
     layout_browser(&app);
     Ok(())

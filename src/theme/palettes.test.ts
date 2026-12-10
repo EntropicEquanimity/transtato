@@ -76,8 +76,24 @@ describe("palettes", () => {
     }
   });
 
-  it("keeps the approved accent and high-contrast background values", () => {
-    expect(palettes.dark.accent).toBe("#F2B544");
+  it("light and dark accents are not orange", () => {
+    for (const name of ["light", "dark"] as const) {
+      const [r, g, b] = hexToRgb01(palettes[name].accent);
+      const max = Math.max(r, g, b);
+      const d = max - Math.min(r, g, b);
+      let hue = 0;
+      if (d > 0) {
+        if (max === r) hue = ((g - b) / d) % 6;
+        else if (max === g) hue = (b - r) / d + 2;
+        else hue = (r - g) / d + 4;
+        hue = ((hue * 60) + 360) % 360;
+      }
+      const orange = hue >= 15 && hue <= 50;
+      expect(orange, `${name} accent hue ${hue.toFixed(0)}`).toBe(false);
+    }
+  });
+
+  it("keeps the high-contrast background value", () => {
     expect(palettes.highContrast.bg).toBe("#000000");
   });
 
