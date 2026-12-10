@@ -78,7 +78,7 @@ Research summary (subagent sweep of tools, GitHub projects, vendor guides; Reddi
   - Classic MT: DeepL (Free/Pro), Google Cloud Translation, Microsoft/Azure Translator, Papago (Naver Cloud), Tencent TMT, Baidu, Alibaba.
   - AI: Google Gemini (recommended free starting point — free key, no card), OpenAI, Anthropic Claude, DeepSeek, OpenRouter.
   - Local: any OpenAI-compatible local server (Ollama, llama.cpp, LM Studio) — user points the app at it; app does not bundle models.
-  - Unofficial free endpoints (Google/Bing web): included but **off by default**, with a clear warning that they are unofficial, may stop working, and break those services' terms. Signing into a Google/Microsoft account does not make them official; the official route is the Google Cloud / Azure key, which the setup wizard walks through step by step.
+  - Unofficial free endpoints (Google/Bing web): **Google Translate (free web) is on by default** as the single default engine, so the app translates the moment it is installed (user decision, 2026-12-10). On first use a one-time notice explains that it is unofficial, may stop working, and is against Google's terms, and offers one-click setup of DeepL or Gemini (free and official). When it fails, the panel says so and offers the same. Bing stays off by default. Signing into a Google/Microsoft account does not make them official; the official route is the Google Cloud / Azure key.
   - **First release ships**: Gemini, DeepL, Google Cloud, Azure, OpenAI-compatible (covers OpenAI, DeepSeek, OpenRouter), Claude, local models, unofficial Google/Bing. **Later update**: Papago, Tencent, Baidu, Alibaba.
 - **Translate view** (revised with the user after the first mockups): the whole chapter is shown as one continuous text, with existing drafts shown under their source paragraphs (toggle to hide). The user clicks a paragraph (Shift-click for a range) and presses **Translate selection**; a **side panel on the right** shows the engine results for that selection, a draft box, and **Insert into chapter**. The panel shows **1 engine by default (Google Translate)**; the user can show 2, 3 or 4 at once, and word-level difference highlighting appears only when 2 or more are shown. "Use" on an engine copies its wording into the draft. Glossary terms are highlighted in the source, and engines that ignored the glossary are flagged.
 - **Engines shown at once**: a setting (default 1) plus a quick switch in the panel; the engine order in Settings decides which engines fill the slots.
@@ -168,7 +168,6 @@ If 1–3 fail in ways that can't be fixed, switch to Electron and keep the rest 
 - **Never losing work**: re-grabbing a chapter creates a new raw version; the existing draft is kept and tied to the old version, and paragraphs that no longer match are flagged rather than dropped. Drafts autosave. Daily automatic local backup of the database, keeping the last 14.
 
 ## 9. Open questions
-- (User) The default single engine is Google Translate. Zero-setup Google Translate is the unofficial endpoint, which §5 has off by default because it breaks Google's terms and can stop working. Either ship it on by default (with a notice), or default to Google Cloud Translation (official, but needs a key and a card first).
 - (Builder) Check which platform Second Life Translations runs on (WordPress or other), since it is likely the main Phase 3 publishing target.
 
 ## 10. Decisions from the user (2026-12-10)
@@ -176,7 +175,7 @@ If 1–3 fail in ways that can't be fixed, switch to Electron and keep the rest 
 - Logins remembered; "forget logins" switch off by default; no login tutorial.
 - Browser shown one at a time, not side by side, for now — and inside the main window, not as a popup (user, after the first spike run).
 - First-release engines as listed in Phase 1; Chinese-cloud engines and Papago later.
-- Unofficial Google/Bing endpoints included, off by default, with warning.
+- Unofficial Google Translate endpoint is the default engine, on from install, with a one-time notice (revised from "off by default" after the mockups); Bing off by default.
 - Unsigned installers at first, with README instructions.
 - Name Transtato, public repo under EntropicEquanimity, GPL-3.0.
 - Automatic updates from the repo's releases, like antro.
