@@ -23,6 +23,9 @@ export interface BrowserToolbarProps {
   onGrab: () => void;
   onGrabNext: (n: number) => void;
   onStop: () => void;
+  /** Whether the open page is bookmarked (fills the star). */
+  bookmarked?: boolean;
+  onToggleBookmark?: () => void;
   /** Shown under the address bar when navigation fails. */
   onError?: (message: string) => void;
 }
@@ -34,6 +37,8 @@ export default function BrowserToolbar({
   onGrab,
   onGrabNext,
   onStop,
+  bookmarked = false,
+  onToggleBookmark,
   onError,
 }: BrowserToolbarProps) {
   const [address, setAddress] = useState(url);
@@ -83,7 +88,7 @@ export default function BrowserToolbar({
         <Icon d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" />
       </button>
 
-      <div className="flex-[1_1_320px] min-w-0 flex items-center gap-[8px] px-[12px] h-[36px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-bg)]">
+      <div data-tour="browse-address" className="flex-[1_1_320px] min-w-0 flex items-center gap-[8px] px-[12px] h-[36px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-bg)]">
         {secure && (
           <svg role="img" aria-label="Secure page" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7EDDB0" strokeWidth="2" className="shrink-0">
             <rect x="5" y="11" width="14" height="9" rx="2" />
@@ -113,15 +118,17 @@ export default function BrowserToolbar({
           onKeyDown={onKeyDown}
           className="flex-1 min-w-0 border-0 bg-transparent text-[var(--tt-text)] outline-none text-[14px]"
         />
-        {/* Bookmark toggle arrives with the bookmarks bar (Task 11). */}
         <button
           type="button"
           data-bookmark-star
-          aria-label="Bookmark this page"
+          data-tour="bookmark-star"
+          aria-label={bookmarked ? "Remove bookmark" : "Bookmark this page"}
+          aria-pressed={bookmarked}
+          onClick={onToggleBookmark}
           disabled={!hasPage}
           className="border-0 bg-transparent text-[var(--tt-accent)] p-[4px] disabled:opacity-40"
         >
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill={bookmarked ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
             <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />
           </svg>
         </button>
@@ -129,6 +136,7 @@ export default function BrowserToolbar({
 
       <button
         type="button"
+        data-tour="grab-button"
         onClick={onGrab}
         disabled={!hasPage || grabbing || running}
         className="h-[36px] px-[16px] rounded-[9px] border-0 bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold shrink-0 disabled:opacity-50"
@@ -147,6 +155,7 @@ export default function BrowserToolbar({
       ) : (
         <button
             type="button"
+            data-tour="grab-next"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             disabled={!hasPage || grabbing}

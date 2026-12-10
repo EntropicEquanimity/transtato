@@ -4,6 +4,7 @@ import {
   createNovel,
   grab,
   grabNext,
+  listBookmarks,
   onBatchProgress,
   onBrowserTitle,
   onBrowserUrl,
@@ -12,9 +13,12 @@ import {
   showView,
   stopGrab,
   type BatchProgress,
+  type Bookmark,
   type GrabDone,
 } from "@/lib/ipc";
 import AssignNovelDialog, { type AssignChoice } from "./AssignNovelDialog";
+import BookmarksBar from "./BookmarksBar";
+import { findByUrl, togglePage } from "./bookmarkOps";
 import BrowserToolbar from "./BrowserToolbar";
 import GrabToast, { type ToastState } from "./GrabToast";
 
@@ -33,7 +37,13 @@ export default function BrowsePage() {
   const [batch, setBatch] = useState<BatchProgress | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [assign, setAssign] = useState<GrabDone | null>(null);
+  const [marks, setMarks] = useState<Bookmark[]>([]);
   const chrome = useRef<HTMLDivElement>(null);
+
+  const reloadMarks = useCallback(() => {
+    listBookmarks().then(setMarks).catch(() => {});
+  }, []);
+  useEffect(reloadMarks, [reloadMarks]);
 
   // Show the browser while this page is open; hide it when leaving.
   useEffect(() => {
@@ -160,6 +170,18 @@ export default function BrowsePage() {
           onGrab={doGrab}
           onGrabNext={doGrabNext}
           onStop={() => stopGrab().catch(() => {})}
+          onError={(message) => setToast({ kind: "error", message })}
+          bookmarked={!!findByUrl(marks, url)}
+          onToggleBookmark={() =>
+            togglePage(marks, { url, title })
+              .then(reloadMarks)
+              .catch(() => setToast({ kind: "error", message: "Couldn't change your bookmarks." }))
+          }
+        />
+        <BookmarksBar
+          marks={marks}
+          page={{ url, title }}
+          onChanged={reloadMarks}
           onError={(message) => setToast({ kind: "error", message })}
         />
         {toast && (
