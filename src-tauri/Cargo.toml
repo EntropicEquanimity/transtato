@@ -49,8 +49,9 @@ windows = "0.62"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
-codegen-units = 1
-lto = true
+# Thin LTO and parallel codegen: release builds take a fraction of the time of fat LTO
+# with one codegen unit, for a slightly larger exe.
+lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true

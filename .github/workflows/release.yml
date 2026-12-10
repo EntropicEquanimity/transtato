@@ -28,8 +28,8 @@ jobs:
 
   # One draft release up front: parallel build jobs that each create their own release
   # end up with duplicate releases and split update files.
+  # Runs alongside the checks; the release is only published if they pass.
   create-release:
-    needs: check
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -108,10 +108,10 @@ jobs:
           args: ${{ matrix.os == 'windows-latest' && '--bundles nsis' || '' }}
 
   # Publish only once the Windows installer and its update entry are there, so the
-  # updater never sees a release without them. Runs even if another platform failed.
+  # updater never sees a release without them, and only if the checks passed.
   publish-release:
-    needs: [create-release, release]
-    if: always() && needs.create-release.result == 'success'
+    needs: [check, create-release, release]
+    if: always() && needs.check.result == 'success' && needs.create-release.result == 'success'
     permissions:
       contents: write
     runs-on: ubuntu-latest
