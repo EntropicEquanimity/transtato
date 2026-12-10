@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as ipc from "@/lib/ipc";
 import BrowserToolbar from "./BrowserToolbar";
@@ -6,11 +6,13 @@ import BrowserToolbar from "./BrowserToolbar";
 vi.mock("@/lib/ipc", () => ({
   openUrl: vi.fn(),
   browserNav: vi.fn(),
+  getSetting: vi.fn(),
 }));
 
-function setup(url = "https://example-novels.test/book/2041/chapter/13", extra = {}) {
+function setup(url = "https://example-novels.test/book/2041/chapter/13", extra = {}, engine?: string) {
   vi.mocked(ipc.openUrl).mockResolvedValue();
   vi.mocked(ipc.browserNav).mockResolvedValue();
+  vi.mocked(ipc.getSetting).mockImplementation((async (_k: string, d: unknown) => engine ?? d) as never);
   const props = {
     url,
     grabbing: false,
@@ -31,7 +33,20 @@ describe("BrowserToolbar", () => {
     setup("");
     const input = screen.getByLabelText("Address");
     await userEvent.type(input, "www.qidian.com{Enter}");
-    expect(ipc.openUrl).toHaveBeenCalledWith("www.qidian.com");
+    expect(ipc.openUrl).toHaveBeenCalledWith("https://www.qidian.com");
+  });
+
+  it("typed words are searched with the default engine", async () => {
+    setup("");
+    await userEvent.type(screen.getByLabelText("Address"), "reborn chapter 5{Enter}");
+    expect(ipc.openUrl).toHaveBeenCalledWith("https://duckduckgo.com/?q=reborn%20chapter%205");
+  });
+
+  it("searches with the engine chosen in settings", async () => {
+    setup("", {}, "baidu");
+    await waitFor(() => expect(ipc.getSetting).toHaveBeenCalledWith("searchEngine", "duckduckgo"));
+    await userEvent.type(screen.getByLabelText("Address"), "重生{Enter}");
+    expect(ipc.openUrl).toHaveBeenCalledWith("https://www.baidu.com/s?wd=%E9%87%8D%E7%94%9F");
   });
 
   it("typing without Enter does not navigate", async () => {

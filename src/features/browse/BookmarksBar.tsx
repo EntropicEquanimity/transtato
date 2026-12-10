@@ -1,29 +1,37 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   DndContext,
   PointerSensor,
+  pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
+  type DragOverEvent,
 } from "@dnd-kit/core";
 import {
   deleteBookmark,
   getSetting,
+  moveBookmark,
   openUrl,
   renameBookmark,
   setSetting,
   type Bookmark,
 } from "@/lib/ipc";
 import BookmarkFolderMenu from "./BookmarkFolderMenu";
+import Slot from "./BookmarkSlot";
 import {
   abbreviation,
   addPage,
   applyDrop,
   buildTree,
+  dropResult,
+  planDrop,
   tintFor,
   type BookmarkNode,
+  type DropTarget,
 } from "./bookmarkOps";
 
 export interface BookmarksBarProps {
@@ -37,6 +45,15 @@ export interface BookmarksBarProps {
 
 const chip =
   "flex items-center gap-[6px] px-[10px] py-[5px] rounded-[7px] border-0 text-[12px] text-[var(--tt-text)] cursor-pointer";
+
+// Insertion slots win over the items they sit between.
+const collide: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  const slots = hits.filter((h) => String(h.id).startsWith("slot:"));
+  return slots.length ? slots : hits;
+};
+
+const HOVER_OPEN_MS = 600;
 
 function Item({
   node,
@@ -120,6 +137,8 @@ export default function BookmarksBar({ marks, page, onChanged, onError }: Bookma
   const [managing, setManaging] = useState<Bookmark | null>(null);
   const [name, setName] = useState("");
   const [tipDone, setTipDone] = useState(true);
+  const [dragging, setDragging] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const top = buildTree(marks);
 
@@ -154,16 +173,50 @@ export default function BookmarksBar({ marks, page, onChanged, onError }: Bookma
     openUrl(url).catch(fail);
   }
 
-  async function onDragEnd(e: DragEndEvent) {
+  function clearHover() {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  }
+
+  useEffect(() => clearHover, []);
+
+  // Hovering a closed folder while dragging opens it after a short pause.
+  function onDragOver(e: DragOverEvent) {
+    clearHover();
     const over = e.over?.data.current?.mark as Bookmark | undefined;
     const dragged = e.active.data.current?.mark as Bookmark | undefined;
-    if (!over || !dragged || over.id === dragged.id) return;
+    if (over?.kind === "folder" && over.id !== dragged?.id && over.id !== openFolder) {
+      hoverTimer.current = setTimeout(() => setOpenFolder(over.id), HOVER_OPEN_MS);
+    }
+  }
+
+  async function onDragEnd(e: DragEndEvent) {
+    clearHover();
+    setDragging(false);
+    const dragged = e.active.data.current?.mark as Bookmark | undefined;
+    const overMark = e.over?.data.current?.mark as Bookmark | undefined;
+    const overSlot = e.over?.data.current?.target as DropTarget | undefined;
+    if (!dragged || (!overMark && !overSlot)) return;
     try {
-      const madeFolder = await applyDrop(top, over, dragged);
-      if (madeFolder) {
-        setTipDone(true);
-        setSetting("bookmarkTipDone", true).catch(() => {});
+      let target: DropTarget | undefined = overSlot;
+      if (overMark) {
+        if (overMark.id === dragged.id) return;
+        const kind = dropResult(overMark, dragged);
+        if (kind === "makeFolder") {
+          await applyDrop(top, overMark, dragged);
+          setTipDone(true);
+          setSetting("bookmarkTipDone", true).catch(() => {});
+          onChanged();
+          return;
+        }
+        target =
+          kind === "intoFolder"
+            ? { kind: "folder", folderId: overMark.id }
+            : { kind: "bar", index: Math.max(0, top.findIndex((t) => t.id === overMark.id)) };
       }
+      const plan = target && planDrop(marks, dragged.id, target);
+      if (!plan) return;
+      await moveBookmark(dragged.id, plan.parentId, plan.position);
       onChanged();
     } catch (err) {
       fail(err);
@@ -207,21 +260,33 @@ export default function BookmarksBar({ marks, page, onChanged, onError }: Bookma
       aria-label="Bookmarks"
       className="flex flex-wrap items-center gap-[4px] px-[20px] py-[8px] border-b border-[var(--tt-border)] bg-[var(--tt-nav)]"
     >
-      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        {top.map((n) => (
-          <Item
-            key={n.id}
-            node={n}
-            open={openFolder === n.id}
-            onClick={() =>
-              n.kind === "folder"
-                ? setOpenFolder((o) => (o === n.id ? null : n.id))
-                : n.url && open(n.url)
-            }
-            onManage={() => manage(n)}
-          />
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collide}
+        onDragStart={() => setDragging(true)}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => {
+          clearHover();
+          setDragging(false);
+        }}
+      >
+        {top.map((n, i) => (
+          <Fragment key={n.id}>
+            <Slot id={`slot:bar:${i}`} target={{ kind: "bar", index: i }} dragging={dragging} />
+            <Item
+              node={n}
+              open={openFolder === n.id}
+              onClick={() =>
+                n.kind === "folder"
+                  ? setOpenFolder((o) => (o === n.id ? null : n.id))
+                  : n.url && open(n.url)
+              }
+              onManage={() => manage(n)}
+            />
+          </Fragment>
         ))}
-      </DndContext>
+        <Slot id={`slot:bar:${top.length}`} target={{ kind: "bar", index: top.length }} dragging={dragging} />
       <button
         type="button"
         disabled={!page.url}
@@ -240,11 +305,13 @@ export default function BookmarksBar({ marks, page, onChanged, onError }: Bookma
         <BookmarkFolderMenu
           folder={folder}
           items={folder.children}
+          dragging={dragging}
           onOpen={open}
           onManage={manage}
           onClose={() => setOpenFolder(null)}
         />
       )}
+      </DndContext>
 
       {managing && (
         <form

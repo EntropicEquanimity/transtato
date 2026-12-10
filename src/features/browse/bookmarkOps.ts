@@ -102,3 +102,43 @@ export function abbreviation(title: string): string {
   if (words.length === 0) return "?";
   return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
 }
+
+export type DropTarget =
+  | { kind: "bar"; index: number }
+  | { kind: "folder"; folderId: number }
+  | { kind: "inFolder"; folderId: number; index: number };
+
+/**
+ * Where a dragged bookmark ends up. `index` in a target is the slot in the list as shown
+ * (before the item now at that index). `position` is the place after the dragged one is
+ * lifted out. Returns null when the move is invalid or changes nothing.
+ */
+export function planDrop(
+  tree: Bookmark[],
+  draggedId: number,
+  target: DropTarget
+): { parentId: number | null; position: number } | null {
+  const dragged = tree.find((m) => m.id === draggedId);
+  if (!dragged) return null;
+
+  let parentId: number | null;
+  if (target.kind === "bar") {
+    parentId = null;
+  } else {
+    const folder = tree.find((m) => m.id === target.folderId);
+    if (!folder || folder.kind !== "folder") return null;
+    // A folder can't go into itself, one of its descendants, or any other folder.
+    if (dragged.kind === "folder") return null;
+    parentId = folder.id;
+  }
+
+  const siblings = tree
+    .filter((m) => m.parentId === parentId)
+    .sort((a, b) => a.position - b.position || a.id - b.id);
+  const from = siblings.findIndex((m) => m.id === draggedId);
+  const slot = target.kind === "folder" ? siblings.length : target.index;
+  let position = Math.max(0, Math.min(slot, siblings.length));
+  if (from >= 0 && from < position) position -= 1;
+  if (from >= 0 && position === from) return null;
+  return { parentId, position };
+}

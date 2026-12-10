@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { browserNav, openUrl, type BatchProgress } from "@/lib/ipc";
+import { browserNav, getSetting, openUrl, type BatchProgress } from "@/lib/ipc";
+import { isSearchEngine, resolveAddress, type SearchEngine } from "./address";
 
 const BATCH_SIZES = [5, 10, 20];
 
@@ -44,6 +45,13 @@ export default function BrowserToolbar({
   const [address, setAddress] = useState(url);
   const [menuOpen, setMenuOpen] = useState(false);
   const editing = useRef(false);
+  const [engine, setEngine] = useState<SearchEngine>("duckduckgo");
+
+  useEffect(() => {
+    getSetting<string>("searchEngine", "duckduckgo")
+      .then((v) => isSearchEngine(v) && setEngine(v))
+      .catch(() => {});
+  }, []);
 
   // Follow the browser while the user isn't typing in the address bar.
   useEffect(() => {
@@ -61,7 +69,7 @@ export default function BrowserToolbar({
       const target = address.trim();
       if (!target) return;
       editing.current = false;
-      openUrl(target).catch(fail);
+      openUrl(resolveAddress(target, engine)).catch(fail);
     } else if (e.key === "Escape") {
       editing.current = false;
       setAddress(url);
@@ -101,7 +109,7 @@ export default function BrowserToolbar({
         <input
           id="tt-address"
           value={address}
-          placeholder="Type a web address and press Enter"
+          placeholder="Search or type a web address"
           spellCheck={false}
           autoComplete="off"
           onFocus={(e) => {
