@@ -4,7 +4,7 @@ import {
   importFile,
   nextChapterNumber,
   pickImportFile,
-  saveRawChapter,
+  saveRawChapterSplit,
   type ImportedChapter,
   type Lang,
   type NovelSummary,
@@ -88,7 +88,7 @@ export default function ImportDialog({
       }
       let number = await nextChapterNumber(novelId);
       for (const c of chapters) {
-        await saveRawChapter(novelId, number, c.title, null, c.paragraphs);
+        await saveRawChapterSplit(novelId, number, c.title, null, c.paragraphs);
         number += 1;
       }
       onDone(chapters.length);

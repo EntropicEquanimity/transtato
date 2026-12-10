@@ -109,14 +109,20 @@ pub fn save_grab_to(conn: &mut Connection, novel_id: i64, r: &GrabResult) -> App
         Some(n) => n,
         None => library::next_chapter_number(conn, novel_id)?,
     };
-    library::save_raw_chapter(
+    let limit = library::commands::split_limit(conn)?;
+    let parts = library::save_raw_chapter_parts(
         conn,
         novel_id,
         number,
         r.title.trim(),
         Some(&r.url),
         &r.paragraphs,
-    )
+        limit,
+    )?;
+    parts
+        .into_iter()
+        .next()
+        .ok_or_else(|| AppError::Invalid("Nothing to save.".into()))
 }
 
 #[derive(Default)]
@@ -375,6 +381,11 @@ mod tests {
             site: "example".into(),
             book_url_prefix: prefix.map(String::from),
             updated_at: "2026-12-10".into(),
+            status: library::NovelStatus::InProgress,
+            acronym: String::new(),
+            wp_category: String::new(),
+            wp_tags: Vec::new(),
+            chapter_type: "Chapter".into(),
         }
     }
 

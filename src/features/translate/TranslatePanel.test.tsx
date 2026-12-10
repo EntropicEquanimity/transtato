@@ -20,7 +20,7 @@ const eng = (id: string, name: string, order: number, enabled = true): EngineInf
 });
 const engines = [eng("google_free", "Google Translate", 1), eng("deepl", "DeepL", 2), eng("bing_free", "Bing", 3, false)];
 const chapter: Chapter = {
-  id: 1, novelId: 1, number: 1, titleSrc: "章", titleEn: "One", url: null, status: "raw", rawVersion: 1, updatedAt: "",
+  id: 1, novelId: 1, number: 1, titleSrc: "章", titleEn: "One", url: null, status: "raw", rawVersion: 1, updatedAt: "", part: null,
 };
 const para = (id: number): Paragraph => ({
   id, chapterId: 1, rawVersion: 1, idx: id, text: `src ${id}`, draft: null, staleDraft: false,

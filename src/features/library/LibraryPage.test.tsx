@@ -12,11 +12,11 @@ vi.mock("@/lib/ipc", () => ({
 }));
 
 const novels: NovelSummary[] = [
-  { id: 1, titleSrc: "问道无声", titleEn: "The Soundless Way", sourceLang: "zh", site: "Qidian", bookUrlPrefix: null, updatedAt: "2026-12-10", chaptersTotal: 43, chaptersDone: 12 },
+  { id: 1, titleSrc: "问道无声", titleEn: "The Soundless Way", sourceLang: "zh", site: "Qidian", bookUrlPrefix: null, updatedAt: "2026-12-10", status: "inProgress", acronym: "", wpCategory: "", wpTags: [], chapterType: "Chapter", chaptersTotal: 43, chaptersDone: 12 },
 ];
 const mk = (id: number, status: ChapterStatus): ChapterRow => ({
   id, novelId: 1, number: id, titleSrc: "章", titleEn: `Title ${id}`, url: null,
-  status, rawVersion: 1, updatedAt: "2026-12-10T10:00:00", novelTitle: "The Soundless Way",
+  status, rawVersion: 1, updatedAt: "2026-12-10T10:00:00", part: null, novelTitle: "The Soundless Way",
 });
 const chapters = [mk(11, "ready"), mk(12, "drafted"), mk(13, "raw")];
 

@@ -217,7 +217,7 @@ mod tests {
             },
         )
         .unwrap();
-        let ch = library::save_raw_chapter(conn, novel.id, 3, "测试", None, &["甲".into(), "乙".into()])
+        let ch = library::save_raw_chapter(conn, novel.id, 3, None, "测试", None, &["甲".into(), "乙".into()])
             .unwrap();
         conn.execute("UPDATE chapters SET title_en = 'The Test' WHERE id = ?1", params![ch.id]).unwrap();
         let d = library::get_chapter(conn, ch.id).unwrap();

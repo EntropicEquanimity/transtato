@@ -1,9 +1,10 @@
 use rusqlite_migration::M;
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 pub fn migrations() -> rusqlite_migration::Migrations<'static> {
-    rusqlite_migration::Migrations::new(vec![M::up(
+    rusqlite_migration::Migrations::new(vec![
+        M::up(
         r#"
 CREATE TABLE novels (
     id INTEGER PRIMARY KEY,
@@ -76,7 +77,67 @@ CREATE TABLE usage (
     PRIMARY KEY(engine_id, month)
 );
 "#,
-    )])
+        ),
+        // Migration 2 rebuilds `chapters` (SQLite can't drop its table-level
+        // UNIQUE(novel_id, number) in place). It must run with foreign keys OFF, or
+        // dropping the old table would cascade-delete every paragraph, so callers go
+        // through `run_migrations`. Ids are copied unchanged, so paragraphs, drafts
+        // and engine results keep pointing at the same chapters.
+        M::up(
+            r#"
+ALTER TABLE novels ADD COLUMN status TEXT NOT NULL DEFAULT 'inProgress';
+ALTER TABLE novels ADD COLUMN acronym TEXT NOT NULL DEFAULT '';
+ALTER TABLE novels ADD COLUMN wp_category TEXT NOT NULL DEFAULT '';
+ALTER TABLE novels ADD COLUMN wp_tags TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE novels ADD COLUMN chapter_type TEXT NOT NULL DEFAULT 'Chapter';
+
+CREATE TABLE chapters_new (
+    id INTEGER PRIMARY KEY,
+    novel_id INTEGER NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    title_src TEXT NOT NULL DEFAULT '',
+    title_en TEXT NOT NULL DEFAULT '',
+    url TEXT,
+    status TEXT NOT NULL DEFAULT 'raw',
+    raw_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    part INTEGER
+);
+INSERT INTO chapters_new
+    (id, novel_id, number, title_src, title_en, url, status, raw_version, created_at, updated_at)
+    SELECT id, novel_id, number, title_src, title_en, url, status, raw_version, created_at, updated_at
+    FROM chapters;
+DROP TABLE chapters;
+ALTER TABLE chapters_new RENAME TO chapters;
+CREATE UNIQUE INDEX chapters_novel_number_part ON chapters(novel_id, number, COALESCE(part, 0));
+
+CREATE TABLE tabs (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 0
+);
+
+UPDATE bookmarks SET url = 'https://secondlifetranslations.com/wp-admin/index.php'
+    WHERE url = 'https://secondlifetranslations.com/login/' AND title = 'Second Life Translations';
+"#,
+        )
+        .foreign_key_check(),
+    ])
+}
+
+/// Brings `conn` up to the latest schema. Foreign keys are switched off while migrating
+/// (the pragma is a no-op inside a transaction) and restored afterwards.
+pub fn run_migrations(conn: &mut rusqlite::Connection) -> Result<(), String> {
+    let was_on: bool = conn
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "foreign_keys", false).map_err(|e| e.to_string())?;
+    let result = migrations().to_latest(conn).map_err(|e| e.to_string());
+    conn.pragma_update(None, "foreign_keys", was_on).map_err(|e| e.to_string())?;
+    result
 }
 
 #[cfg(test)]
@@ -121,5 +182,102 @@ mod tests {
                 "missing table: {table}"
             );
         }
+    }
+
+    fn v1_db() -> Connection {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrations().to_version(&mut conn, 1).unwrap();
+        conn
+    }
+
+    #[test]
+    fn migration_2_keeps_chapters_and_drafts() {
+        let mut conn = v1_db();
+        conn.execute_batch(
+            "INSERT INTO novels (id, title_src, source_lang) VALUES (1, 'N', 'zh');
+             INSERT INTO chapters (id, novel_id, number, title_src, status, raw_version)
+                 VALUES (7, 1, 3, 'T', 'drafted', 2);
+             INSERT INTO paragraphs (id, chapter_id, raw_version, idx, text) VALUES (11, 7, 2, 0, 'p');
+             INSERT INTO drafts (paragraph_id, text) VALUES (11, 'draft');
+             INSERT INTO engine_results (paragraph_id, engine_id, text) VALUES (11, 'deepl', 'r');",
+        )
+        .unwrap();
+        run_migrations(&mut conn).unwrap();
+        // foreign keys are back on
+        let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        assert_eq!(fk, 1);
+        let (id, number, status, rv, part): (i64, i32, String, i32, Option<i32>) = conn
+            .query_row("SELECT id, number, status, raw_version, part FROM chapters", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap();
+        assert_eq!((id, number, status.as_str(), rv, part), (7, 3, "drafted", 2, None));
+        let n: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM paragraphs p JOIN chapters c ON c.id = p.chapter_id                  JOIN drafts d ON d.paragraph_id = p.id JOIN engine_results e ON e.paragraph_id = p.id                  WHERE c.id = 7 AND p.id = 11",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+        let bad: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bad, 0);
+        // cascade still works on the rebuilt table
+        conn.execute("DELETE FROM novels WHERE id = 1", []).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM paragraphs", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn two_parts_share_a_number() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn).unwrap();
+        conn.execute("INSERT INTO novels (id, title_src, source_lang) VALUES (1, 'N', 'zh')", []).unwrap();
+        let ins = |part: Option<i32>| {
+            conn.execute(
+                "INSERT INTO chapters (novel_id, number, part) VALUES (1, 118, ?1)",
+                rusqlite::params![part],
+            )
+        };
+        assert!(ins(Some(1)).is_ok());
+        assert!(ins(Some(2)).is_ok());
+        assert!(ins(Some(1)).is_err());
+        assert!(ins(None).is_ok());
+        assert!(ins(None).is_err());
+    }
+
+    #[test]
+    fn slt_bookmark_updated_only_if_untouched() {
+        let mut conn = v1_db();
+        conn.execute_batch(
+            "INSERT INTO bookmarks (id, kind, title, url, position)
+                 VALUES (1, 'link', 'Second Life Translations', 'https://secondlifetranslations.com/login/', 0),
+                        (2, 'link', 'Second Life Translations', 'https://example.com/mine', 1);",
+        )
+        .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let url = |id: i64| -> String {
+            conn.query_row("SELECT url FROM bookmarks WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(url(1), "https://secondlifetranslations.com/wp-admin/index.php");
+        assert_eq!(url(2), "https://example.com/mine");
+    }
+
+    #[test]
+    fn existing_novels_default_in_progress() {
+        let mut conn = v1_db();
+        conn.execute("INSERT INTO novels (title_src, source_lang) VALUES ('N', 'zh')", []).unwrap();
+        run_migrations(&mut conn).unwrap();
+        let (st, ac, cat, tags, ty): (String, String, String, String, String) = conn
+            .query_row(
+                "SELECT status, acronym, wp_category, wp_tags, chapter_type FROM novels",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!((st.as_str(), ac.as_str(), cat.as_str(), tags.as_str(), ty.as_str()), ("inProgress", "", "", "[]", "Chapter"));
     }
 }

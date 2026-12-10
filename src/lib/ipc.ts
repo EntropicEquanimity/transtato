@@ -41,6 +41,8 @@ export async function setSetting<T>(key: string, value: T): Promise<void> {
 export type Lang = "zh" | "zhHant" | "ja" | "ko" | "en";
 export type ChapterStatus = "raw" | "drafted" | "edited" | "proofread" | "ready";
 
+export type NovelStatus = "preview" | "inProgress" | "complete" | "inactive";
+
 export interface Novel {
   id: number;
   titleSrc: string;
@@ -49,6 +51,11 @@ export interface Novel {
   site: string;
   bookUrlPrefix: string | null;
   updatedAt: string;
+  status: NovelStatus;
+  acronym: string;
+  wpCategory: string;
+  wpTags: string[];
+  chapterType: string;
 }
 export interface NovelSummary extends Novel {
   chaptersTotal: number;
@@ -71,6 +78,7 @@ export interface Chapter {
   status: ChapterStatus;
   rawVersion: number;
   updatedAt: string;
+  part: number | null;
 }
 export interface ChapterRow extends Chapter {
   novelTitle: string;
@@ -115,11 +123,46 @@ export function getChapter(id: number): Promise<ChapterDetail> {
 export function saveRawChapter(
   novelId: number,
   number: number,
+  part: number | null,
   titleSrc: string,
   url: string | null,
   paragraphs: string[]
 ): Promise<Chapter> {
-  return invoke("save_raw_chapter", { novelId, number, titleSrc, url, paragraphs });
+  return invoke("save_raw_chapter", { novelId, number, part, titleSrc, url, paragraphs });
+}
+/** Saves a chapter, splitting it into parts when it is longer than the Settings limit. */
+export function saveRawChapterSplit(
+  novelId: number,
+  number: number,
+  titleSrc: string,
+  url: string | null,
+  paragraphs: string[]
+): Promise<Chapter[]> {
+  return invoke("save_raw_chapter_split", { novelId, number, titleSrc, url, paragraphs });
+}
+export interface NovelPatch {
+  titleEn?: string;
+  status?: NovelStatus;
+  acronym?: string;
+  wpCategory?: string;
+  wpTags?: string[];
+  chapterType?: string;
+}
+export function updateNovel(id: number, patch: NovelPatch): Promise<Novel> {
+  return invoke("update_novel", { id, patch });
+}
+export function deleteNovel(id: number): Promise<void> {
+  return invoke("delete_novel", { id });
+}
+export function deleteChapter(id: number): Promise<void> {
+  return invoke("delete_chapter", { id });
+}
+/** `part: null` clears the part; leaving `part` out keeps it. */
+export function updateChapterMeta(
+  id: number,
+  patch: { titleEn?: string; number?: number; part?: number | null }
+): Promise<Chapter> {
+  return invoke("update_chapter_meta", { id, patch });
 }
 export function saveDrafts(drafts: DraftInput[]): Promise<void> {
   return invoke("save_drafts", { drafts });

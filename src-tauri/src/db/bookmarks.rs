@@ -31,7 +31,7 @@ enum Seed {
 }
 
 const DEFAULTS: &[Seed] = &[
-    Seed::Link("Second Life Translations", "https://secondlifetranslations.com/login/"),
+    Seed::Link("Second Life Translations", "https://secondlifetranslations.com/wp-admin/index.php"),
     Seed::Folder(
         "Raw sites",
         &[
@@ -293,7 +293,7 @@ mod tests {
                 names,
                 ["Second Life Translations", "Raw sites", "NovelUpdates", "Patreon", "Ko-fi", "My WordPress"]
             );
-            assert_eq!(t[0].url.as_deref(), Some("https://secondlifetranslations.com/login/"));
+            assert_eq!(t[0].url.as_deref(), Some("https://secondlifetranslations.com/wp-admin/index.php"));
             assert_eq!(t[1].kind, BookmarkKind::Folder);
             let kids: Vec<&str> = all
                 .iter()

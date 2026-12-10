@@ -45,9 +45,7 @@ mod tests {
 
     fn setup() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::migrations()
-            .to_latest(&mut conn)
-            .unwrap();
+        crate::db::migrations::run_migrations(&mut conn).unwrap();
         conn
     }
 

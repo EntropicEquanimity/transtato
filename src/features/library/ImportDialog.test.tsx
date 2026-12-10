@@ -8,15 +8,15 @@ vi.mock("@/lib/ipc", () => ({
   importFile: vi.fn(),
   nextChapterNumber: vi.fn(),
   pickImportFile: vi.fn(),
-  saveRawChapter: vi.fn(),
+  saveRawChapterSplit: vi.fn(),
 }));
 
-const novel = { id: 7, titleSrc: "问道无声", titleEn: "The Soundless Way", sourceLang: "zh" as const, site: "", bookUrlPrefix: null, updatedAt: "", chaptersTotal: 3, chaptersDone: 0 };
+const novel = { id: 7, titleSrc: "问道无声", titleEn: "The Soundless Way", sourceLang: "zh" as const, site: "", bookUrlPrefix: null, updatedAt: "", status: "inProgress" as const, acronym: "", wpCategory: "", wpTags: [], chapterType: "Chapter", chaptersTotal: 3, chaptersDone: 0 };
 
 describe("ImportDialog", () => {
   beforeEach(() => {
     vi.mocked(ipc.nextChapterNumber).mockResolvedValue(4);
-    vi.mocked(ipc.saveRawChapter).mockResolvedValue({} as never);
+    vi.mocked(ipc.saveRawChapterSplit).mockResolvedValue([] as never);
   });
 
   it("pasted text becomes one chapter with split paragraphs", async () => {
@@ -27,8 +27,8 @@ describe("ImportDialog", () => {
     expect(screen.getByText("2 paragraphs found.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(1));
-    expect(ipc.saveRawChapter).toHaveBeenCalledTimes(1);
-    expect(ipc.saveRawChapter).toHaveBeenCalledWith(7, 4, "", null, ["第一段", "第二段"]);
+    expect(ipc.saveRawChapterSplit).toHaveBeenCalledTimes(1);
+    expect(ipc.saveRawChapterSplit).toHaveBeenCalledWith(7, 4, "", null, ["第一段", "第二段"]);
   });
 
   it("a file with several chapters gets increasing numbers in a new novel", async () => {
@@ -46,7 +46,7 @@ describe("ImportDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(2));
     expect(ipc.createNovel).toHaveBeenCalledWith(expect.objectContaining({ titleSrc: "新书" }));
-    expect(ipc.saveRawChapter).toHaveBeenNthCalledWith(1, 9, 1, "A", null, ["x"]);
-    expect(ipc.saveRawChapter).toHaveBeenNthCalledWith(2, 9, 2, "B", null, ["y"]);
+    expect(ipc.saveRawChapterSplit).toHaveBeenNthCalledWith(1, 9, 1, "A", null, ["x"]);
+    expect(ipc.saveRawChapterSplit).toHaveBeenNthCalledWith(2, 9, 2, "B", null, ["y"]);
   });
 });

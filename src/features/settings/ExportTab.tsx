@@ -30,10 +30,12 @@ const modes: { id: ExportMode; name: string; desc: string }[] = [
 export default function ExportTab() {
   const [mode, setMode] = useState<ExportMode>("oneFile");
   const [format, setFormat] = useState<ExportFormat>("docx");
+  const [splitLimit, setSplitLimit] = useState(4000);
 
   useEffect(() => {
     getSetting<ExportMode>("exportMode", "oneFile").then(setMode);
     getSetting<ExportFormat>("exportFormat", "docx").then(setFormat);
+    getSetting<number>("splitLimit", 4000).then(setSplitLimit);
   }, []);
 
   function chooseMode(m: ExportMode) {
@@ -43,6 +45,12 @@ export default function ExportTab() {
   function chooseFormat(f: ExportFormat) {
     setFormat(f);
     setSetting("exportFormat", f).catch(() => {});
+  }
+
+  function chooseSplitLimit(raw: string) {
+    const n = Math.max(0, Math.floor(Number(raw) || 0));
+    setSplitLimit(n);
+    setSetting("splitLimit", n).catch(() => {});
   }
 
   return (
@@ -90,6 +98,18 @@ export default function ExportTab() {
           ))}
         </div>
       </div>
+      <label className="flex items-center gap-[8px] text-[13px]">
+        Split chapters longer than
+        <input
+          type="number"
+          min={0}
+          aria-label="Split chapters longer than"
+          value={splitLimit}
+          onChange={(e) => chooseSplitLimit(e.target.value)}
+          className="w-[90px] px-[10px] py-[6px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]"
+        />
+        characters (0 = never)
+      </label>
     </div>
   );
 }

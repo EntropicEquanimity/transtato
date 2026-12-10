@@ -3,6 +3,7 @@ pub mod bookmarks;
 pub mod library;
 pub mod migrations;
 pub mod settings;
+pub mod split;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -32,9 +33,7 @@ impl Db {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
             .map_err(|e| AppError::Db(format!("failed to set pragmas: {e}")))?;
 
-        migrations::migrations()
-            .to_latest(&mut conn)
-            .map_err(|e| AppError::Db(e.to_string()))?;
+        migrations::run_migrations(&mut conn).map_err(AppError::Db)?;
 
         Ok(Db(Mutex::new(conn)))
     }
@@ -47,9 +46,7 @@ impl Db {
         conn.execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(|e| AppError::Db(format!("failed to set pragmas: {e}")))?;
 
-        migrations::migrations()
-            .to_latest(&mut conn)
-            .map_err(|e| AppError::Db(e.to_string()))?;
+        migrations::run_migrations(&mut conn).map_err(AppError::Db)?;
 
         Ok(Db(Mutex::new(conn)))
     }
