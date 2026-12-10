@@ -10,6 +10,14 @@ pub enum AppError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    #[error("{message}")]
+    Engine { kind: &'static str, message: String },
+}
+
+impl From<crate::engines::EngineError> for AppError {
+    fn from(err: crate::engines::EngineError) -> Self {
+        AppError::Engine { kind: err.kind(), message: err.message() }
+    }
 }
 
 impl From<rusqlite::Error> for AppError {
@@ -35,6 +43,7 @@ impl serde::Serialize for AppError {
             AppError::Io(_) => "io",
             AppError::NotFound(_) => "notfound",
             AppError::Invalid(_) => "invalid",
+            AppError::Engine { kind, .. } => kind,
         };
         let mut s = serializer.serialize_struct("AppError", 2)?;
         s.serialize_field("kind", kind)?;
