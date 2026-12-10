@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   getSetting,
   listEngines,
   saveDrafts,
   setChapterStatus,
-  setSetting,
   type Chapter,
   type EngineInfo,
   type Paragraph,
@@ -13,6 +12,8 @@ import { diffHighlights, type Segment } from "@/lib/diff";
 import GoogleNotice from "@/features/onboarding/GoogleNotice";
 import EngineCard from "./EngineCard";
 import { useTranslation } from "./useTranslation";
+import FormatToolbar from "./FormatToolbar";
+import { applyFormat, shortcutKind, type FormatKind } from "./format";
 
 export function splitDraft(text: string): string[] {
   return text
@@ -20,6 +21,12 @@ export function splitDraft(text: string): string[] {
     .split(/\n[ \t]*\n/)
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
+}
+
+/** Existing drafts joined by blank lines; a paragraph with no draft gives an empty block. */
+export function prefillDraft(selected: Paragraph[]): string {
+  if (!selected.some((p) => !!p.draft)) return "";
+  return selected.map((p) => p.draft ?? "").join("\n\n");
 }
 
 export default function TranslatePanel({
@@ -37,7 +44,11 @@ export default function TranslatePanel({
   const [n, setN] = useState(1);
   const [highlights, setHighlights] = useState(true);
   const [noticeOk, setNoticeOk] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => prefillDraft(selected));
+  const prefilled = useRef(draft);
+  const [selectionMoved, setSelectionMoved] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const pendingSel = useRef<{ start: number; end: number } | null>(null);
   const [usedEngine, setUsedEngine] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -87,9 +98,46 @@ export default function TranslatePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engines, cardKey, paragraphKey, noticeOk, needsNotice]);
 
-  function pickCount(next: number) {
-    setN(next);
-    setSetting("enginesShown", next).catch(() => {});
+  // Choosing other paragraphs refills the box, unless the user has typed something not yet saved.
+  const lastKey = useRef(paragraphKey);
+  const dirty = draft.trim() !== "" && draft !== prefilled.current;
+  useEffect(() => {
+    if (lastKey.current === paragraphKey) return;
+    lastKey.current = paragraphKey;
+    if (dirty) {
+      setSelectionMoved(true);
+      return;
+    }
+    const next = prefillDraft(selected);
+    prefilled.current = next;
+    setDraft(next);
+    setUsedEngine(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paragraphKey]);
+
+  function clearToSelection() {
+    const next = prefillDraft(selected);
+    prefilled.current = next;
+    setDraft(next);
+    setUsedEngine(null);
+    setSelectionMoved(false);
+  }
+
+  useLayoutEffect(() => {
+    const sel = pendingSel.current;
+    if (sel && box.current) {
+      box.current.setSelectionRange(sel.start, sel.end);
+      pendingSel.current = null;
+    }
+  });
+
+  function format(kind: FormatKind) {
+    const el = box.current;
+    if (!el) return;
+    const r = applyFormat(el.value, el.selectionStart, el.selectionEnd, kind);
+    pendingSel.current = { start: r.start, end: r.end };
+    setDraft(r.text);
+    el.focus();
   }
 
   const view = cards.map((c) => {
@@ -122,7 +170,8 @@ export default function TranslatePanel({
         }))
       );
       if (chapter.status === "raw") await setChapterStatus(chapter.id, "drafted");
-      setDraft("");
+      prefilled.current = draft;
+      setSelectionMoved(false);
       onInserted();
     } catch {
       setSaveError("Couldn't save your draft. Please try again.");
@@ -157,31 +206,6 @@ export default function TranslatePanel({
         >
           Close
         </button>
-      </div>
-
-      <div className="flex items-center gap-[10px]">
-        <span className="text-[13px] text-[var(--tt-muted)]">Engines shown</span>
-        <div
-          role="group"
-          aria-label="Engines shown at once"
-          data-tour="panel-engines-shown"
-          className="flex border border-[var(--tt-border)] rounded-[8px] overflow-hidden"
-        >
-          {[1, 2, 3, 4].map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={n === c}
-              onClick={() => pickCount(c)}
-              className={[
-                "px-[12px] py-[5px] text-[13px]",
-                n === c ? "bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold" : "",
-              ].join(" ")}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
       </div>
 
       {engines && cards.length === 0 && (
@@ -222,10 +246,30 @@ export default function TranslatePanel({
       <textarea
         id="panel-draft"
         value={draft}
+        ref={box}
         onChange={(e) => setDraft(e.target.value)}
-        rows={7}
-        className="resize-y p-[12px] rounded-[10px] border border-[var(--tt-border)] bg-[var(--tt-bg)] text-[var(--tt-text)] leading-[1.6] text-[14px]"
+        onKeyDown={(e) => {
+          const kind = shortcutKind(e);
+          if (!kind) return;
+          e.preventDefault();
+          format(kind);
+        }}
+        rows={Math.min(24, Math.max(6, 3 * selected.length))}
+        className="flex-none field-sizing-content resize-y p-[12px] rounded-[10px] border border-[var(--tt-border)] bg-[var(--tt-bg)] text-[var(--tt-text)] leading-[1.6] text-[14px]"
       />
+      <FormatToolbar onFormat={format} />
+      {selectionMoved && dirty && (
+        <p className="flex flex-wrap items-center gap-[8px] text-[12px] text-[var(--tt-ink)]">
+          You have unsaved text. Insert it, or Clear to load the selected drafts.
+          <button
+            type="button"
+            onClick={clearToSelection}
+            className="px-[10px] py-[3px] rounded-[6px] border border-[var(--tt-border)] text-[12px]"
+          >
+            Clear
+          </button>
+        </p>
+      )}
       <span className="text-[12px] text-[var(--tt-muted)]">
         Leave a blank line between paragraphs to put each one under its own source paragraph.
       </span>

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import * as ipc from "@/lib/ipc";
 import type { Chapter, EngineInfo, Paragraph, TranslationEvent } from "@/lib/ipc";
-import TranslatePanel from "./TranslatePanel";
+import TranslatePanel, { prefillDraft } from "./TranslatePanel";
 
 vi.mock("@/lib/ipc", () => ({
   getSetting: vi.fn(),
@@ -26,6 +26,7 @@ const para = (id: number): Paragraph => ({
   id, chapterId: 1, rawVersion: 1, idx: id, text: `src ${id}`, draft: null, staleDraft: false,
 });
 
+let rerenderWith: (sel: Paragraph[]) => void = () => {};
 let emit: (e: TranslationEvent) => void = () => {};
 
 function setup(selected = [para(1), para(2)], onInserted = vi.fn(), settings: Record<string, unknown> = {}) {
@@ -41,11 +42,13 @@ function setup(selected = [para(1), para(2)], onInserted = vi.fn(), settings: Re
     emit = cb;
     return () => {};
   });
-  render(
+  const ui = (sel: Paragraph[]) => (
     <MemoryRouter>
-      <TranslatePanel chapter={chapter} selected={selected} onInserted={onInserted} onClose={() => {}} />
+      <TranslatePanel chapter={chapter} selected={sel} onInserted={onInserted} onClose={() => {}} />
     </MemoryRouter>
   );
+  const { rerender } = render(ui(selected));
+  rerenderWith = (sel) => rerender(ui(sel));
   return onInserted;
 }
 
@@ -59,11 +62,10 @@ describe("TranslatePanel", () => {
     expect(document.querySelector("mark")).toBeNull();
   });
 
-  it("switching to 2 engines shows 2 cards with highlights", async () => {
-    setup([para(1)]);
+  it("2 engines from Settings shows 2 cards with highlights", async () => {
+    setup([para(1)], vi.fn(), { enginesShown: 2 });
     await screen.findByText("Google Translate");
-    await userEvent.click(screen.getByRole("button", { name: "2" }));
-    await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["deepl"]));
+    await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["google_free", "deepl"]));
     act(() => {
       emit({ engineId: "google_free", paragraphId: 1, text: "The boy did" });
       emit({ engineId: "deepl", paragraphId: 1, text: "The man did" });
@@ -126,5 +128,95 @@ describe("TranslatePanel", () => {
     expect(ipc.saveDrafts).toHaveBeenCalledWith([
       { paragraphId: 1, text: "One\n\nTwo\n\nThree", sourceEngine: "google_free" },
     ]);
+  });
+
+  it("panel has no engines-at-once control", async () => {
+    setup([para(1)]);
+    await screen.findByText("Google Translate");
+    for (const n of ["1", "2", "3", "4"]) {
+      expect(screen.queryByRole("button", { name: n })).toBeNull();
+    }
+  });
+
+  it("draft box min height grows with selection", async () => {
+    setup([para(1)]);
+    await screen.findByText("Google Translate");
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveAttribute("rows", "6");
+  });
+
+  it("draft box rows grow with 4 paragraphs and cap at 24", async () => {
+    setup([para(1), para(2), para(3), para(4)]);
+    await screen.findByText("Google Translate");
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveAttribute("rows", "12");
+  });
+
+  it("draft box is capped at 24 rows", async () => {
+    setup(Array.from({ length: 12 }, (_, i) => para(i + 1)));
+    await screen.findByText("Google Translate");
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveAttribute("rows", "24");
+  });
+
+  it("selected paragraphs with drafts fill the draft box", async () => {
+    setup([{ ...para(1), draft: "A" }, { ...para(2), draft: "B" }]);
+    await screen.findByText("Google Translate");
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("A\n\nB");
+  });
+
+  it("toolbar bold wraps the selection and Ctrl+B works", async () => {
+    setup([para(1)]);
+    await screen.findByText("Google Translate");
+    const box = screen.getByLabelText("YOUR DRAFT") as HTMLTextAreaElement;
+    await userEvent.type(box, "word");
+    box.setSelectionRange(0, 4);
+    await userEvent.click(screen.getByRole("button", { name: "Bold" }));
+    expect(box).toHaveValue("**word**");
+    box.setSelectionRange(2, 6);
+    await userEvent.keyboard("{Control>}i{/Control}");
+    expect(box).toHaveValue("***word***");
+  });
+});
+
+describe("TranslatePanel draft box and selection changes", () => {
+  it("selection change refills when untouched", async () => {
+    setup([{ ...para(1), draft: "A" }]);
+    await screen.findByText("Google Translate");
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("A");
+    act(() => rerenderWith([{ ...para(2), draft: "B" }]));
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("B");
+    expect(screen.queryByText(/You have unsaved text/)).toBeNull();
+  });
+
+  it("selection change keeps unsaved typed text", async () => {
+    setup([{ ...para(1), draft: "A" }]);
+    await screen.findByText("Google Translate");
+    await userEvent.type(screen.getByLabelText("YOUR DRAFT"), " more");
+    act(() => rerenderWith([{ ...para(2), draft: "B" }]));
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("A more");
+    expect(
+      screen.getByText("You have unsaved text. Insert it, or Clear to load the selected drafts.")
+    ).toBeInTheDocument();
+  });
+
+  it("clear refills from selection", async () => {
+    setup([{ ...para(1), draft: "A" }]);
+    await screen.findByText("Google Translate");
+    await userEvent.type(screen.getByLabelText("YOUR DRAFT"), " more");
+    act(() => rerenderWith([{ ...para(2), draft: "B" }]));
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("B");
+    expect(screen.queryByText(/You have unsaved text/)).toBeNull();
+  });
+});
+
+describe("prefillDraft", () => {
+  it("prefillDraft joins existing drafts", () => {
+    expect(prefillDraft([{ ...para(1), draft: "A" }, { ...para(2), draft: "B" }])).toBe("A\n\nB");
+  });
+  it("prefillDraft empty when none", () => {
+    expect(prefillDraft([para(1), para(2)])).toBe("");
+  });
+  it("prefillDraft keeps positions for partial drafts", () => {
+    expect(prefillDraft([para(1), { ...para(2), draft: "B" }])).toBe("\n\nB");
+    expect(prefillDraft([{ ...para(1), draft: "A" }, para(2), { ...para(3), draft: "C" }])).toBe("A\n\n\n\nC");
   });
 });

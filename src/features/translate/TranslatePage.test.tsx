@@ -1,0 +1,87 @@
+import userEvent from "@testing-library/user-event";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import * as ipc from "@/lib/ipc";
+import type { Chapter } from "@/lib/ipc";
+import TranslatePage from "./TranslatePage";
+
+vi.mock("@/lib/ipc", () => ({
+  getSetting: vi.fn(),
+  setSetting: vi.fn(),
+  getChapter: vi.fn(),
+  listEngines: vi.fn(),
+  translate: vi.fn(),
+  onTranslation: vi.fn(),
+  saveDrafts: vi.fn(),
+  setChapterStatus: vi.fn(),
+  updateChapterMeta: vi.fn(),
+  chapterAsText: vi.fn(),
+  exportChapter: vi.fn(),
+  pickFolder: vi.fn(),
+}));
+
+const chapter: Chapter = {
+  id: 7, novelId: 1, number: 7, titleSrc: "第七章", titleEn: "Seven", url: null,
+  status: "raw", rawVersion: 1, updatedAt: "", part: null,
+};
+
+function setup(settings: Record<string, unknown>, path = "/translate") {
+  vi.mocked(ipc.getSetting).mockImplementation(async (k: string, d: unknown) =>
+    (k in settings ? settings[k] : d) as never
+  );
+  vi.mocked(ipc.setSetting).mockResolvedValue(undefined);
+  vi.mocked(ipc.listEngines).mockResolvedValue([]);
+  vi.mocked(ipc.onTranslation).mockResolvedValue(() => {});
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/translate/:chapterId?" element={<TranslatePage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+describe("TranslatePage reopen", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("opens last chapter", async () => {
+    vi.mocked(ipc.getChapter).mockResolvedValue({ chapter, paragraphs: [] });
+    setup({ lastChapterId: 7 });
+    expect(await screen.findByDisplayValue("Seven")).toBeInTheDocument();
+    expect(ipc.getChapter).toHaveBeenCalledWith(7);
+    expect(ipc.setSetting).toHaveBeenCalledWith("lastChapterId", 7);
+  });
+
+  it("deleted last chapter shows picker and clears the setting", async () => {
+    vi.mocked(ipc.getChapter).mockRejectedValue({ kind: "notFound", message: "gone" });
+    setup({ lastChapterId: 7 });
+    expect(await screen.findByText(/Pick a chapter to translate/)).toBeInTheDocument();
+    await vi.waitFor(() => expect(ipc.setSetting).toHaveBeenCalledWith("lastChapterId", null));
+  });
+
+  it("toggle off shows picker", async () => {
+    setup({ lastChapterId: 7, reopenLastChapter: false });
+    expect(await screen.findByText(/Pick a chapter to translate/)).toBeInTheDocument();
+    expect(ipc.getChapter).not.toHaveBeenCalled();
+  });
+});
+
+describe("TranslatePage whole chapter", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows the Google notice before translating with google_free", async () => {
+    const para = { id: 1, chapterId: 7, rawVersion: 1, idx: 0, text: "src", draft: null, staleDraft: false };
+    vi.mocked(ipc.getChapter).mockResolvedValue({ chapter, paragraphs: [para] });
+    vi.mocked(ipc.translate).mockResolvedValue(undefined);
+    setup({ googleNoticeSeen: false }, "/translate/7");
+    vi.mocked(ipc.listEngines).mockResolvedValue([
+      { id: "google_free", name: "Google Translate", needsKey: false, hasKey: false, enabled: true, order: 1, color: "#000", freeNote: null },
+    ]);
+    await userEvent.click(await screen.findByRole("button", { name: "Translate whole chapter" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Translate" }));
+    expect(await screen.findByText("About the free Google Translate")).toBeInTheDocument();
+    expect(ipc.translate).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["google_free"]));
+  });
+});

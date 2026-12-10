@@ -135,6 +135,7 @@ export default function EnginesTab() {
   const [params, setParams] = useSearchParams();
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [usage, setUsage] = useState<UsageRow[]>([]);
+  const [defaultEngine, setDefaultEngine] = useState<string | null>(null);
   const [shown, setShown] = useState(1);
   const [guideId, setGuideId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +158,7 @@ export default function EnginesTab() {
   useEffect(() => {
     reload();
     getSetting<number>("enginesShown", 1).then((n) => setShown(n >= 1 && n <= 4 ? n : 1));
+    getSetting<string | null>("defaultEngine", null).then(setDefaultEngine);
   }, [reload]);
 
   const setup = params.get("setup");
@@ -176,6 +178,12 @@ export default function EnginesTab() {
   function chooseShown(n: number) {
     setShown(n);
     setSetting("enginesShown", n).catch(() => {});
+  }
+
+  function chooseDefault(id: string) {
+    const next = id === "" ? null : id;
+    setDefaultEngine(next);
+    setSetting("defaultEngine", next).catch(() => {});
   }
 
   async function toggle(e: EngineInfo) {
@@ -207,7 +215,7 @@ export default function EnginesTab() {
       <section>
         <h2 className="text-[15px] font-semibold">Engines shown at once</h2>
         <p className="text-[13px] text-[var(--tt-muted)] mb-[10px]">
-          Start with 1. Show more to compare wording side by side; you can also change this in the translation panel.
+          Start with 1. Show more to compare wording side by side.
         </p>
         <div role="group" aria-label="Engines shown at once" data-tour="engines-shown" className="flex gap-[8px]">
           {[1, 2, 3, 4].map((n) => (
@@ -230,6 +238,28 @@ export default function EnginesTab() {
           Order sets which engines appear first.
           {shown === 1 && firstEnabled ? ` With 1 shown, you see ${firstEnabled.name}.` : ""}
         </p>
+      </section>
+
+      <section>
+        <h2 className="text-[15px] font-semibold">Default engine for whole chapters</h2>
+        <p className="text-[13px] text-[var(--tt-muted)] mb-[10px]">
+          Used by Translate whole chapter on the Translate page.
+        </p>
+        <select
+          aria-label="Default engine for whole chapters"
+          value={defaultEngine ?? ""}
+          onChange={(e) => chooseDefault(e.target.value)}
+          className="px-[10px] py-[7px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)] text-[14px]"
+        >
+          <option value="">{firstEnabled ? `First engine that is on (${firstEnabled.name})` : "First engine that is on"}</option>
+          {engines
+            .filter((e) => e.enabled)
+            .map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+        </select>
       </section>
 
       {error && (

@@ -171,14 +171,14 @@ export const tours: Record<TourId, TourStep[]> = {
       },
     },
     {
-      route: "/translate",
-      element: sel("panel-engines-shown"),
+      route: "/settings/engines",
+      element: sel("engines-shown"),
       optional: true,
       popover: {
         title: "Show more engines",
         description:
-          "Choose 2, 3 or 4 here to see several translations at once.",
-        side: "left",
+          "Choose 2, 3 or 4 here to see several translations at once in the translation panel.",
+        side: "bottom",
       },
     },
     {

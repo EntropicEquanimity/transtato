@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   chapterAsText,
   exportChapter,
@@ -8,6 +8,7 @@ import {
   pickFolder,
   setChapterStatus,
   setSetting,
+  type Chapter,
   type ChapterDetail,
   type ChapterStatus,
   type ExportFormat,
@@ -16,6 +17,7 @@ import {
 import { statusLabels } from "@/features/library/ChapterTable";
 import ChapterView from "./ChapterView";
 import TranslatePanel from "./TranslatePanel";
+import QuickTranslate from "./QuickTranslateButton";
 import { selectionReducer } from "./selection";
 
 const statuses: ChapterStatus[] = ["raw", "drafted", "edited", "proofread", "ready"];
@@ -32,12 +34,39 @@ export default function TranslatePage() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelRun, setPanelRun] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(id === null);
+  const navigate = useNavigate();
+
+  // No chapter in the address: reopen the last one, if the user wants that.
+  useEffect(() => {
+    if (id !== null && !Number.isNaN(id)) return;
+    let live = true;
+    setResolving(true);
+    (async () => {
+      const reopen = await getSetting<boolean>("reopenLastChapter", true);
+      const last = await getSetting<number | null>("lastChapterId", null);
+      if (reopen && last !== null) {
+        try {
+          await getChapter(last);
+          if (live) navigate(`/translate/${last}`, { replace: true });
+          return;
+        } catch {
+          await setSetting("lastChapterId", null).catch(() => {});
+        }
+      }
+      if (live) setResolving(false);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [id, navigate]);
 
   const load = useCallback(async () => {
     if (id === null || Number.isNaN(id)) return;
     try {
       setDetail(await getChapter(id));
       setFailed(false);
+      setSetting("lastChapterId", id).catch(() => {});
     } catch {
       setFailed(true);
     }
@@ -51,6 +80,9 @@ export default function TranslatePage() {
   }, [load]);
 
   if (id === null || Number.isNaN(id)) {
+    if (resolving) {
+      return <main className="flex-1 px-[32px] py-[28px] text-[var(--tt-muted)]">Opening chapter…</main>;
+    }
     return (
       <main className="flex-1 min-w-0 px-[32px] py-[28px] flex flex-col gap-[12px]">
         <h1 className="text-[26px] font-semibold tracking-tight">Translate</h1>
@@ -127,16 +159,10 @@ export default function TranslatePage() {
     <main className="flex-1 min-w-0 h-full flex">
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="flex flex-wrap items-center gap-[10px] px-[28px] py-[16px] border-b border-[var(--tt-border)]">
-          <div className="flex flex-col gap-[2px] mr-auto min-w-0">
-            <span className="text-[12px] text-[var(--tt-muted)]">{chapter.titleSrc}</span>
-            <h1 className="text-[20px] font-semibold tracking-tight truncate">
-              Chapter {chapter.number}
-              {chapter.titleEn ? ` — ${chapter.titleEn}` : ""}
-            </h1>
-          </div>
+          <h1 className="sr-only">Chapter {chapter.number}</h1>
           <span
-            className="px-[10px] py-[5px] rounded-full text-[12px] font-medium"
-            style={{ background: "rgba(242,181,68,0.16)", color: "var(--tt-ink)" }}
+            className="mr-auto px-[10px] py-[5px] rounded-full text-[12px] font-medium"
+            style={{ background: "var(--tt-panel)", color: "var(--tt-ink)" }}
           >
             {drafted} of {paragraphs.length} paragraphs drafted
           </span>
@@ -173,6 +199,12 @@ export default function TranslatePage() {
           >
             {showDrafts ? "Hide drafts" : "Show drafts"}
           </button>
+          <QuickTranslate
+            chapter={chapter}
+            paragraphs={paragraphs}
+            onNotice={setNotice}
+            onDone={() => void load()}
+          />
           <button
             type="button"
             data-tour="translate-selection"
@@ -188,6 +220,8 @@ export default function TranslatePage() {
         </div>
         <div data-tour="chapter-text" className="flex-1 min-h-0">
           <ChapterView
+            chapter={chapter}
+            onChapterChange={(c: Chapter) => setDetail((d) => (d ? { ...d, chapter: c } : d))}
             paragraphs={paragraphs}
             selected={selected}
             showDrafts={showDrafts}

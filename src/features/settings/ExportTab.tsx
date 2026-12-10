@@ -31,11 +31,13 @@ export default function ExportTab() {
   const [mode, setMode] = useState<ExportMode>("oneFile");
   const [format, setFormat] = useState<ExportFormat>("docx");
   const [splitLimit, setSplitLimit] = useState(4000);
+  const [reopen, setReopen] = useState(true);
 
   useEffect(() => {
     getSetting<ExportMode>("exportMode", "oneFile").then(setMode);
     getSetting<ExportFormat>("exportFormat", "docx").then(setFormat);
     getSetting<number>("splitLimit", 4000).then(setSplitLimit);
+    getSetting<boolean>("reopenLastChapter", true).then(setReopen);
   }, []);
 
   function chooseMode(m: ExportMode) {
@@ -51,6 +53,11 @@ export default function ExportTab() {
     const n = Math.max(0, Math.floor(Number(raw) || 0));
     setSplitLimit(n);
     setSetting("splitLimit", n).catch(() => {});
+  }
+
+  function chooseReopen(on: boolean) {
+    setReopen(on);
+    setSetting("reopenLastChapter", on).catch(() => {});
   }
 
   return (
@@ -110,6 +117,20 @@ export default function ExportTab() {
         />
         characters (0 = never)
       </label>
+      <section className="flex flex-col gap-[6px] pt-[10px] border-t border-[var(--tt-border)]">
+        <h2 className="text-[15px] font-semibold">Translate page</h2>
+        <label className="flex items-center gap-[8px] text-[13px]">
+          <input
+            type="checkbox"
+            checked={reopen}
+            onChange={(e) => chooseReopen(e.target.checked)}
+          />
+          Reopen the last chapter
+        </label>
+        <p className="text-[12px] text-[var(--tt-muted)]">
+          When on, Translate opens the chapter you worked on last instead of asking you to pick one.
+        </p>
+      </section>
     </div>
   );
 }

@@ -1,8 +1,15 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Paragraph } from "@/lib/ipc";
+import * as ipc from "@/lib/ipc";
+import type { Chapter, Paragraph } from "@/lib/ipc";
 import ChapterView from "./ChapterView";
 
+vi.mock("@/lib/ipc", () => ({ updateChapterMeta: vi.fn() }));
+
+const chap: Chapter = {
+  id: 1, novelId: 1, number: 5, titleSrc: "第五章", titleEn: "Five", url: null,
+  status: "raw", rawVersion: 1, updatedAt: "", part: null,
+};
 const mk = (i: number, extra: Partial<Paragraph> = {}): Paragraph => ({
   id: i + 1, chapterId: 1, rawVersion: 1, idx: i, text: `Paragraph ${i}`, draft: null, staleDraft: false, ...extra,
 });
@@ -20,7 +27,7 @@ describe("ChapterView", () => {
     const paras = Array.from({ length: 500 }, (_, i) => mk(i));
     render(
       <div style={{ height: 700 }}>
-        <ChapterView paragraphs={paras} selected={[]} showDrafts onSelect={() => {}} />
+        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[]} showDrafts onSelect={() => {}} />
       </div>
     );
     const n = screen.getAllByRole("button").length;
@@ -32,7 +39,7 @@ describe("ChapterView", () => {
     const paras = [mk(0, { draft: "My draft", staleDraft: true }), mk(1)];
     const onSelect = vi.fn();
     const { rerender } = render(
-      <ChapterView paragraphs={paras} selected={[1]} showDrafts onSelect={onSelect} />
+      <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[1]} showDrafts onSelect={onSelect} />
     );
     expect(screen.getByText("My draft")).toBeInTheDocument();
     expect(screen.getByText("The source text changed since this draft")).toBeInTheDocument();
@@ -41,7 +48,53 @@ describe("ChapterView", () => {
     expect(onSelect).toHaveBeenCalledWith(0, false);
     fireEvent.click(screen.getByText("Paragraph 1"), { shiftKey: true });
     expect(onSelect).toHaveBeenLastCalledWith(1, true);
-    rerender(<ChapterView paragraphs={paras} selected={[]} showDrafts={false} onSelect={onSelect} />);
+    rerender(<ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[]} showDrafts={false} onSelect={onSelect} />);
     expect(screen.queryByText("My draft")).toBeNull();
+  });
+
+  it("title row is the first child of the chapter view", () => {
+    render(
+      <div style={{ height: 700 }}>
+        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts onSelect={() => {}} />
+      </div>
+    );
+    const scroller = screen.getByTestId("chapter-scroll");
+    const first = scroller.firstElementChild as HTMLElement;
+    expect(first).toHaveAttribute("data-testid", "title-row");
+    expect(first).toHaveTextContent("第五章");
+    expect(screen.getByLabelText("English title")).toHaveValue("Five");
+    expect(screen.getByLabelText("Chapter number")).toHaveValue(5);
+    expect(screen.getByLabelText("Part")).toHaveValue(null);
+  });
+
+  it("editing English title saves on blur", async () => {
+    const onChange = vi.fn();
+    vi.mocked(ipc.updateChapterMeta).mockResolvedValue({ ...chap, titleEn: "Five!" });
+    render(
+      <div style={{ height: 700 }}>
+        <ChapterView chapter={chap} onChapterChange={onChange} paragraphs={[mk(0)]} selected={[]} showDrafts onSelect={() => {}} />
+      </div>
+    );
+    const input = screen.getByLabelText("English title");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Five!");
+    await userEvent.tab();
+    await vi.waitFor(() => expect(ipc.updateChapterMeta).toHaveBeenCalledWith(1, { titleEn: "Five!" }));
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith({ ...chap, titleEn: "Five!" }));
+  });
+
+  it("duplicate number/part shows an error and keeps the old value", async () => {
+    vi.mocked(ipc.updateChapterMeta).mockRejectedValue({ kind: "duplicate", message: "Chapter 6 already exists." });
+    render(
+      <div style={{ height: 700 }}>
+        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts onSelect={() => {}} />
+      </div>
+    );
+    const num = screen.getByLabelText("Chapter number");
+    await userEvent.clear(num);
+    await userEvent.type(num, "6");
+    await userEvent.tab();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Chapter 6 already exists.");
+    expect(num).toHaveValue(5);
   });
 });
