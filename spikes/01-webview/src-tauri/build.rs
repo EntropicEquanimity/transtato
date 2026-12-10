@@ -6,6 +6,9 @@ fn main() {
             "grab",
             "grab_result",
             "fill_post",
+            "show_view",
+            "browser_nav",
+            "open_devtools",
         ])),
     )
     .expect("failed to run tauri-build");

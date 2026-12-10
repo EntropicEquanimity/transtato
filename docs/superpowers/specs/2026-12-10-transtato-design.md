@@ -82,7 +82,7 @@ Research summary (subagent sweep of tools, GitHub projects, vendor guides; Reddi
   - **First release ships**: Gemini, DeepL, Google Cloud, Azure, OpenAI-compatible (covers OpenAI, DeepSeek, OpenRouter), Claude, local models, unofficial Google/Bing. **Later update**: Papago, Tencent, Baidu, Alibaba.
 - **Compare view**: source paragraph on the left, one column per enabled engine, results stream in as they arrive. Word-level difference highlighting between engine outputs (what each engine says that the others don't). Click an engine's paragraph to take it into the draft, or edit the draft paragraph directly. Re-run one engine or one paragraph.
 - **Cache** every engine result locally so re-opening a chapter never re-spends quota.
-- **In-app browser**: shown one at a time with the rest of the app — the user switches between Browse and Translate (or pops the browser out into its own window). No side-by-side panels for now; revisit once Tauri multi-webview is stable. Tabbed browser with persistent logins, address bar, back/forward. "Grab this chapter" button extracts title + body (generic readable-content extraction, plus small per-site helpers for Qidian and JJWXC first). Detect garbled/obfuscated text and warn.
+- **In-app browser**: built into the main window (never a separate popup window), shown one view at a time — the user switches between Browse and Translate. No side-by-side panels for now; revisit once Tauri multi-webview is stable. Sign-in popups (Google/Apple/Facebook logins) are the one exception: they open briefly as small windows sharing the browser's profile, because those sign-in flows require it. Tabbed browser with persistent logins, address bar, back/forward. "Grab this chapter" button extracts title + body (generic readable-content extraction, plus small per-site helpers for Qidian and JJWXC first). Detect garbled/obfuscated text and warn.
 - **Next-chapter batch grab**: from a grabbed chapter, follow the site's "next" link N times (user-chosen N, polite delay), each step in the logged-in webview.
 - **Import**: paste text, or open .txt / .docx / .epub.
 - **Export**: draft to .txt / .docx / clipboard.
@@ -109,7 +109,7 @@ Research summary (subagent sweep of tools, GitHub projects, vendor guides; Reddi
 ### 6.1 Architecture
 - **Rust core (Tauri backend)**: engine HTTP calls (keys never touch the web UI), local database, OS keychain, file import/export, publishing APIs, update checks.
 - **Web UI** (TypeScript; framework is builder's call): library, compare view, editor, settings, tutorials.
-- **Browser**: a separate Tauri webview, shown in place of the main UI or as its own window (never embedded side by side in v1), with a persistent data directory; injected scripts for grab/publish talk to the core over IPC. The main UI webview never loads remote pages.
+- **Browser**: a child Tauri webview inside the main window (label `browser`), shown in place of the main UI below a toolbar that stays visible; never side by side in v1. Capabilities are scoped by webview label, not window label, so the browser never inherits the main UI's permissions, with a persistent data directory; injected scripts for grab/publish talk to the core over IPC. The main UI webview never loads remote pages.
 - **Storage**: one local SQLite database in the user's app-data folder; automatic backups; "export my whole library" to a single file.
 
 ### 6.2 Engine connectors
@@ -164,7 +164,7 @@ If 1–3 fail in ways that can't be fixed, switch to Electron and keep the rest 
 ## 9. Decisions from the user (2026-12-10)
 - Tauri v2, with an Electron fallback gated by the spike.
 - Logins remembered; "forget logins" switch off by default; no login tutorial.
-- Browser shown one at a time, not side by side, for now.
+- Browser shown one at a time, not side by side, for now — and inside the main window, not as a popup (user, after the first spike run).
 - First-release engines as listed in Phase 1; Chinese-cloud engines and Papago later.
 - Unofficial Google/Bing endpoints included, off by default, with warning.
 - Unsigned installers at first, with README instructions.

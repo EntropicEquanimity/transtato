@@ -1,14 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "Capability for the main webview",
+  "webviews": ["main"],
   "permissions": [
     "core:default",
     "opener:default",
     "allow-open-browser",
     "allow-forget-logins",
     "allow-grab",
-    "allow-fill-post"
+    "allow-fill-post",
+    "allow-show-view",
+    "allow-browser-nav",
+    "allow-open-devtools"
   ]
 }

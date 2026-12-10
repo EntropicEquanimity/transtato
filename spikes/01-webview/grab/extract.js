@@ -9,7 +9,19 @@
         if (nextUrl) break;
       }
     }
-    var article = new Readability(document.cloneNode(true)).parse();
+    var clone = document.cloneNode(true);
+    var junk = clone.querySelectorAll('*');
+    for (var k = junk.length - 1; k >= 0; k--) {
+      var el = junk[k];
+      var sig = (typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || '');
+      if (/review|comment|duanping|segment-comment|para-comment/i.test(sig) && el.parentNode) el.parentNode.removeChild(el);
+    }
+    var numLeaves = clone.querySelectorAll('p *');
+    for (var m = numLeaves.length - 1; m >= 0; m--) {
+      var leaf = numLeaves[m];
+      if (leaf.children.length === 0 && /^\s*\d+\s*$/.test(leaf.textContent || '') && leaf.parentNode) leaf.parentNode.removeChild(leaf);
+    }
+    var article = new Readability(clone).parse();
     var paragraphs = [];
     var title = document.title;
     if (article) {

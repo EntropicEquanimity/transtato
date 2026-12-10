@@ -1,8 +1,37 @@
+body {
+  margin: 0;
+}
+.app {
+  font-family: system-ui, sans-serif;
+}
+.toolbar {
+  box-sizing: border-box;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.6rem;
+  border-bottom: 1px solid #8884;
+}
+.toolbar .addr {
+  flex: 1;
+  min-width: 0;
+}
+.seg {
+  display: flex;
+}
+.seg button.on {
+  background: #3b82f6;
+  color: white;
+}
 .container {
   max-width: 900px;
   margin: 0 auto;
   padding: 1rem;
-  font-family: system-ui, sans-serif;
+}
+.err {
+  color: crimson;
+  padding: 0 0.6rem;
 }
 section {
   margin: 1rem 0;
@@ -10,7 +39,6 @@ section {
   border-bottom: 1px solid #8884;
 }
 button, input {
-  margin: 0 0.4rem 0.4rem 0;
   padding: 0.4rem 0.7rem;
 }
 textarea {

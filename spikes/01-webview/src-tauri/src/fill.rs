@@ -13,7 +13,7 @@ pub async fn fill_post(app: AppHandle, title: String, body_html: String) -> Resu
     tokio_sleep(Duration::from_millis(1500)).await;
     let win = app
         .get_webview_window(BROWSER_LABEL)
-        .ok_or_else(|| "Browser window closed".to_string())?;
+        .ok_or_else(|| "Browser closed".to_string())?;
     let t = serde_json::to_string(&title).map_err(|e| e.to_string())?;
     let b = serde_json::to_string(&body_html).map_err(|e| e.to_string())?;
     win.eval(format!("{FILL_JS}\n;fillPatreon({t}, {b});"))
