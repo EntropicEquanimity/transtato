@@ -67,7 +67,7 @@ jobs:
         if: matrix.os == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev libayatana-appindicator3-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libssl-dev libxdo-dev libayatana-appindicator3-dev
 
       - run: npm ci
 
@@ -83,3 +83,5 @@ jobs:
           releaseDraft: false
           prerelease: ${{ steps.ver.outputs.prerelease == 'true' }}
           includeUpdaterJson: true
+          # MSI can't take versions like 0.1.0-beta.1, and NSIS is the planned per-user installer.
+          args: ${{ matrix.os == 'windows-latest' && '--bundles nsis' || '' }}
