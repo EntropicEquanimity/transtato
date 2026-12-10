@@ -80,14 +80,18 @@ Research summary (subagent sweep of tools, GitHub projects, vendor guides; Reddi
   - Local: any OpenAI-compatible local server (Ollama, llama.cpp, LM Studio) — user points the app at it; app does not bundle models.
   - Unofficial free endpoints (Google/Bing web): included but **off by default**, with a clear warning that they are unofficial, may stop working, and break those services' terms. Signing into a Google/Microsoft account does not make them official; the official route is the Google Cloud / Azure key, which the setup wizard walks through step by step.
   - **First release ships**: Gemini, DeepL, Google Cloud, Azure, OpenAI-compatible (covers OpenAI, DeepSeek, OpenRouter), Claude, local models, unofficial Google/Bing. **Later update**: Papago, Tencent, Baidu, Alibaba.
-- **Compare view**: source paragraph on the left, one column per enabled engine, results stream in as they arrive. Word-level difference highlighting between engine outputs (what each engine says that the others don't). Click an engine's paragraph to take it into the draft, or edit the draft paragraph directly. Re-run one engine or one paragraph.
+- **Translate view** (revised with the user after the first mockups): the whole chapter is shown as one continuous text, with existing drafts shown under their source paragraphs (toggle to hide). The user clicks a paragraph (Shift-click for a range) and presses **Translate selection**; a **side panel on the right** shows the engine results for that selection, a draft box, and **Insert into chapter**. The panel shows **1 engine by default (Google Translate)**; the user can show 2, 3 or 4 at once, and word-level difference highlighting appears only when 2 or more are shown. "Use" on an engine copies its wording into the draft. Glossary terms are highlighted in the source, and engines that ignored the glossary are flagged.
+- **Engines shown at once**: a setting (default 1) plus a quick switch in the panel; the engine order in Settings decides which engines fill the slots.
 - **Cache** every engine result locally so re-opening a chapter never re-spends quota.
 - **In-app browser**: built into the main window (never a separate popup window), shown one view at a time — the user switches between Browse and Translate. No side-by-side panels for now; revisit once Tauri multi-webview is stable. Sign-in popups (Google/Apple/Facebook logins) are the one exception: they open briefly as small windows sharing the browser's profile, because those sign-in flows require it. Tabbed browser with persistent logins, address bar, back/forward. "Grab this chapter" button extracts title + body (generic readable-content extraction, plus small per-site helpers for Qidian and JJWXC first). Detect garbled/obfuscated text and warn.
-- **Bookmarks**: a bookmarks bar in the browser, like Chrome's. Ships with common defaults (Qidian, JJWXC, NovelUpdates, Syosetu, Kakuyomu, Naver Series, Kakao Page, Patreon, Ko-fi, WordPress login); users add (Ctrl+D or star button), rename, reorder, delete and group their own. Stored locally. (User request after the second spike run.)
+- **Bookmarks**: a bookmarks bar in the browser, like Chrome's. Ships with common defaults, first **Second Life Translations** (https://secondlifetranslations.com/login/, the main site the users translate for), then a "Raw sites" folder (Qidian, JJWXC, NovelUpdates, Syosetu, Kakuyomu, Naver Series, Kakao Page, Patreon, Ko-fi, WordPress login); users add (Ctrl+D or star button), rename, reorder and delete their own, and make **folders by dragging one bookmark onto another**; a folder opens as a drop-down. Stored locally. (User request after the second spike run.)
 - **Links**: normal links that open in a new tab navigate the built-in browser (tabs later); only sign-in popups open as small windows, and they close themselves when sign-in finishes.
 - **Next-chapter batch grab**: from a grabbed chapter, follow the site's "next" link N times (user-chosen N, polite delay), each step in the logged-in webview.
 - **Import**: paste text, or open .txt / .docx / .epub.
-- **Export**: draft to .txt / .docx / clipboard.
+- **Export**, with two modes the user picks in Settings: **everything in one file** (raw chapter plus every translation in a single file) or **separate files** (one file per translation, and the raw chapter in its own file). Formats: .docx, .txt, .md, .epub (EPUB may arrive with Phase 2's range export). Also copy to clipboard.
+- **Themes**: Light, Dark (default), High contrast, Green, Blue, Orange, chosen in Settings → Appearance, applied app-wide.
+- **About and credits page**: version and update check; "Sponsored by Build with Liann" with a link to https://www.instagram.com/buildwithliann/; open-source credits (Tauri, Readability, CC-CEDICT, JMdict, fonts); GPL-3.0 and a source link.
+- **Look**: dark, modern, sidebar layout as in the approved mockups canvas (https://claude.ai/artifact/EVASDoRrLzMaVtqbzRqXtf): Inter + Noto Sans SC, amber accent, one colour per engine.
 - **Usage meter**: characters/tokens used per engine this month vs. its free tier, so users don't get surprise bills.
 - **Tutorials**: first-run tour plus short guided walkthroughs for less obvious features (engine key setup, batch grab, difference highlighting, glossary auto-extract, clean-up rules, WordPress application passwords). No tutorial needed for logins (they're remembered).
 - **Settings**: "Forget my logins when I close the app" switch (off by default); auto-update on/off.
@@ -163,7 +167,11 @@ If 1–3 fail in ways that can't be fixed, switch to Electron and keep the rest 
 - **When translation runs**: opening a chapter translates the whole chapter with engines the user has marked "auto"; other enabled engines run only when the user clicks them (per chapter or per paragraph). Nothing re-runs automatically. Results stream in paragraph by paragraph; the compare view is virtualized for long chapters.
 - **Never losing work**: re-grabbing a chapter creates a new raw version; the existing draft is kept and tied to the old version, and paragraphs that no longer match are flagged rather than dropped. Drafts autosave. Daily automatic local backup of the database, keeping the last 14.
 
-## 9. Decisions from the user (2026-12-10)
+## 9. Open questions
+- (User) The default single engine is Google Translate. Zero-setup Google Translate is the unofficial endpoint, which §5 has off by default because it breaks Google's terms and can stop working. Either ship it on by default (with a notice), or default to Google Cloud Translation (official, but needs a key and a card first).
+- (Builder) Check which platform Second Life Translations runs on (WordPress or other), since it is likely the main Phase 3 publishing target.
+
+## 10. Decisions from the user (2026-12-10)
 - Tauri v2, with an Electron fallback gated by the spike.
 - Logins remembered; "forget logins" switch off by default; no login tutorial.
 - Browser shown one at a time, not side by side, for now — and inside the main window, not as a popup (user, after the first spike run).
@@ -172,3 +180,4 @@ If 1–3 fail in ways that can't be fixed, switch to Electron and keep the rest 
 - Unsigned installers at first, with README instructions.
 - Name Transtato, public repo under EntropicEquanimity, GPL-3.0.
 - Automatic updates from the repo's releases, like antro.
+- After the mockups: full-chapter Translate view with a right-hand panel; 1 engine shown by default (Google Translate); six themes; two export modes; bookmark folders; About and credits page with the sponsor; Second Life Translations as the first bookmark.
