@@ -410,6 +410,8 @@ export const onBrowserUrl = (cb: (url: string) => void) => on<string>("browser-u
 export const onBrowserTitle = (cb: (title: string) => void) => on<string>("browser-title", cb);
 export const onTabsChanged = (cb: (tabs: TabInfo[]) => void) =>
   on<TabInfo[]>("tabs-changed", cb);
+export type TabShortcut = "new" | "close" | "next" | "prev" | "reopen";
+export const onTabShortcut = (cb: (a: TabShortcut) => void) => on<TabShortcut>("tab-shortcut", cb);
 export const onViewChanged = (cb: (view: "browse" | "app") => void) =>
   on<"browse" | "app">("view-changed", cb);
 export const onBatchProgress = (cb: (p: BatchProgress) => void) =>

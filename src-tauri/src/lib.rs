@@ -18,7 +18,10 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+        // No automatic link handling: it is injected into every webview, and in browser tabs it
+        // swallowed left-clicks on target=_blank links (JJWXC, Qidian). The UI opens external
+        // links itself through openExternal.
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())

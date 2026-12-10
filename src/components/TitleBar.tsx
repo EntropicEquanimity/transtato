@@ -77,8 +77,15 @@ export default function TitleBar() {
   return (
     <div
       data-tauri-drag-region
-      className="h-[32px] shrink-0 flex items-center justify-between bg-[var(--tt-nav)] border-b border-[var(--tt-border)] text-[var(--tt-text)] select-none"
+      className="relative h-[32px] shrink-0 flex items-center justify-between bg-[var(--tt-nav)] border-b border-[var(--tt-border)] text-[var(--tt-text)] select-none"
     >
+      {!maximized && (
+        <div
+          data-testid="resize-top"
+          className="absolute top-0 left-0 right-0 h-[4px] z-10 cursor-ns-resize"
+          onMouseDown={() => withWindow((w) => w.startResizeDragging("North"))}
+        />
+      )}
       <div data-tauri-drag-region className="flex items-center gap-[8px] pl-[10px] h-full flex-1">
         <img src={potato} alt="" width={16} height={16} className="pointer-events-none" />
         <span data-tauri-drag-region className="text-[12px] font-medium">

@@ -1,3 +1,4 @@
+import potato from "@/assets/potato-32.png";
 import { NavLink, Navigate, Routes, Route } from "react-router-dom";
 import type { ReactNode } from "react";
 import LibraryPage from "@/features/library/LibraryPage";
@@ -26,12 +27,7 @@ export function Sidebar() {
       className="w-[220px] h-full self-start sticky top-0 flex flex-col gap-[6px] bg-[var(--tt-nav)] border-r border-[var(--tt-border)] px-[12px] py-[20px] shrink-0"
     >
       <div className="flex items-center gap-[10px] mb-[14px] px-[12px]">
-        <div
-          aria-hidden
-          className="w-[30px] h-[30px] rounded-[9px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-bold flex items-center justify-center text-[16px] shrink-0"
-        >
-          T
-        </div>
+        <img src={potato} alt="" aria-hidden width={30} height={30} className="w-[30px] h-[30px] shrink-0" />
         <span className="font-bold text-[16px] text-[var(--tt-text)]">
           Transtato
         </span>

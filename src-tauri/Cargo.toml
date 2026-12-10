@@ -50,7 +50,7 @@ ferrous-opencc = { version = "0.4", default-features = false, features = ["t2s-c
 # Muting the browser webview and closing sign-in popups (WebView2).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = "0.62"
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl};
 
-use super::{normalize_url, popup, profile_dir_for, BrowserState, CurrentPage, SAME_TAB_JS};
+use super::{normalize_url, popup, profile_dir_for, BrowserState, CurrentPage};
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 
@@ -226,7 +226,6 @@ fn create_webview(app: &AppHandle, id: i64, url: url::Url) -> AppResult<()> {
     let popup_app = app.clone();
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .data_directory(profile_dir_for(app))
-        .initialization_script(SAME_TAB_JS)
         .on_navigation(move |u| {
             let s = u.to_string();
             if update_tab(&nav_app, id, |t| t.url = s.clone()) {
@@ -263,7 +262,11 @@ fn create_webview(app: &AppHandle, id: i64, url: url::Url) -> AppResult<()> {
 
     #[cfg(windows)]
     {
-        if let Err(e) = view.with_webview(|pw| popup::mute(&pw)) {
+        let shortcut_app = app.clone();
+        if let Err(e) = view.with_webview(move |pw| {
+            popup::mute(&pw);
+            super::shortcuts::install(&pw, shortcut_app);
+        }) {
             eprintln!("[transtato] with_webview failed: {e}");
         }
     }

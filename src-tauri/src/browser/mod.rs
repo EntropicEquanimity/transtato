@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod capabilities_test;
 pub mod popup;
+pub mod shortcuts;
 pub mod tabs;
 
 use std::path::{Path, PathBuf};
@@ -119,9 +120,6 @@ pub fn layout_browser(app: &AppHandle) {
         ));
     }
 }
-
-/// Opens Qidian's new-tab links in place (see docs/notes/qidian-left-click.md).
-pub(crate) const SAME_TAB_JS: &str = include_str!("same_tab.js");
 
 /// Async on purpose: a sync command runs on the main thread, and creating the webview
 /// there deadlocks on Windows (see capabilities_test::webview_creating_commands_are_async).

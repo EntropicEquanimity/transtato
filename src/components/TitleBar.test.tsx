@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const win = vi.hoisted(() => ({
@@ -6,6 +6,7 @@ const win = vi.hoisted(() => ({
   toggleMaximize: vi.fn().mockResolvedValue(undefined),
   close: vi.fn().mockResolvedValue(undefined),
   isMaximized: vi.fn().mockResolvedValue(false),
+  startResizeDragging: vi.fn().mockResolvedValue(undefined),
   onResized: vi.fn().mockResolvedValue(() => {}),
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win }));
@@ -41,5 +42,17 @@ describe("TitleBar", () => {
     render(<TitleBar />);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(win.close).not.toHaveBeenCalled();
+  });
+
+  it("has a top-edge resize strip that starts a North resize", () => {
+    render(<TitleBar />);
+    fireEvent.mouseDown(screen.getByTestId("resize-top"));
+    expect(win.startResizeDragging).toHaveBeenCalledWith("North");
+  });
+
+  it("hides the resize strip when maximized", async () => {
+    win.isMaximized.mockResolvedValueOnce(true);
+    render(<TitleBar />);
+    await waitFor(() => expect(screen.queryByTestId("resize-top")).toBeNull());
   });
 });

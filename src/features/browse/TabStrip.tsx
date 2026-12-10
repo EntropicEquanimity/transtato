@@ -1,8 +1,8 @@
-import { useEffect, type CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { tabActivate, tabClose, tabMove, tabNew, tabReopenClosed, type TabInfo } from "@/lib/ipc";
+import { tabActivate, tabClose, tabMove, tabNew, tabReopenClosed, onTabShortcut, type TabInfo, type TabShortcut } from "@/lib/ipc";
 
 const host = (url: string) => {
   try {
@@ -64,32 +64,49 @@ function TabItem({ tab }: { tab: TabInfo }) {
 export default function TabStrip({ tabs }: { tabs: TabInfo[] }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
-  // Shortcuts work while the Browse page is shown (focus inside the native page view doesn't reach these).
+  // Shortcuts: DOM keys while the app UI has focus; native `tab-shortcut` events while a page has it.
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (!e.ctrlKey || e.altKey || e.metaKey) return;
-      const k = e.key.toLowerCase();
+    function run(action: TabShortcut) {
+      const tabs = tabsRef.current;
       const active = tabs.findIndex((t) => t.active);
-      if (k === "t" && e.shiftKey) {
-        e.preventDefault();
-        tabReopenClosed().catch(swallow);
-      } else if (k === "t") {
-        e.preventDefault();
-        tabNew(null, false).catch(swallow);
-      } else if (k === "w" && !e.shiftKey) {
-        if (active < 0) return;
-        e.preventDefault();
-        tabClose(tabs[active].id).catch(swallow);
-      } else if (e.key === "Tab" && tabs.length > 1) {
-        e.preventDefault();
-        const step = e.shiftKey ? -1 : 1;
+      if (action === "reopen") tabReopenClosed().catch(swallow);
+      else if (action === "new") tabNew(null, false).catch(swallow);
+      else if (action === "close") {
+        if (active >= 0) tabClose(tabs[active].id).catch(swallow);
+      } else if (tabs.length > 1) {
+        const step = action === "prev" ? -1 : 1;
         const next = tabs[(Math.max(active, 0) + step + tabs.length) % tabs.length];
         tabActivate(next.id).catch(swallow);
       }
     }
+    function onKey(e: KeyboardEvent) {
+      if (!e.ctrlKey || e.altKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      let action: TabShortcut | null = null;
+      if (k === "t") action = e.shiftKey ? "reopen" : "new";
+      else if (k === "w" && !e.shiftKey) action = tabsRef.current.some((t) => t.active) ? "close" : null;
+      else if (e.key === "Tab" && tabsRef.current.length > 1) action = e.shiftKey ? "prev" : "next";
+      if (!action) return;
+      e.preventDefault();
+      run(action);
+    }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [tabs]);
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    Promise.resolve(onTabShortcut(run))
+      .then((u) => {
+        if (gone) u?.();
+        else unlisten = u;
+      })
+      .catch(swallow);
+    return () => {
+      gone = true;
+      window.removeEventListener("keydown", onKey);
+      unlisten?.();
+    };
+  }, []);
 
   function onDragEnd(e: DragEndEvent) {
     if (!e.over || e.active.id === e.over.id) return;
@@ -101,7 +118,7 @@ export default function TabStrip({ tabs }: { tabs: TabInfo[] }) {
     <div className="flex items-end gap-[2px] px-[8px] pt-[6px] border-b border-[var(--tt-border)]">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={tabs.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
-          <div role="tablist" className="flex items-end gap-[2px] min-w-0 flex-1 max-w-full overflow-hidden">
+          <div role="tablist" className="flex items-end gap-[2px] min-w-0 max-w-full overflow-hidden">
             {tabs.map((t) => (
               <TabItem key={t.id} tab={t} />
             ))}

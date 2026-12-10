@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as ipc from "@/lib/ipc";
 import TabStrip from "./TabStrip";
 
+let shortcut: ((a: ipc.TabShortcut) => void) | undefined;
 let dndProps: { onDragEnd?: (e: unknown) => void } = {};
 vi.mock("@dnd-kit/core", async (orig) => {
   const actual = await orig<typeof import("@dnd-kit/core")>();
@@ -21,6 +22,7 @@ vi.mock("@/lib/ipc", () => ({
   tabActivate: vi.fn(),
   tabMove: vi.fn(),
   tabReopenClosed: vi.fn(),
+  onTabShortcut: vi.fn(),
 }));
 
 const tab = (id: number, active = false, title = `Page ${id}`): ipc.TabInfo => ({
@@ -40,6 +42,10 @@ describe("TabStrip", () => {
     vi.mocked(ipc.tabActivate).mockResolvedValue();
     vi.mocked(ipc.tabMove).mockResolvedValue([]);
     vi.mocked(ipc.tabReopenClosed).mockResolvedValue(null);
+    vi.mocked(ipc.onTabShortcut).mockImplementation(async (cb) => {
+      shortcut = cb;
+      return () => {};
+    });
   });
 
   it("shows titles, or the host while loading", () => {
@@ -90,5 +96,27 @@ describe("TabStrip", () => {
     render(<TabStrip tabs={tabs} />);
     dndProps.onDragEnd?.({ active: { id: 1 }, over: { id: 3 } });
     expect(ipc.tabMove).toHaveBeenCalledWith(1, 2);
+  });
+
+  it("runs the native tab-shortcut events like the keyboard shortcuts", async () => {
+    render(<TabStrip tabs={tabs} />);
+    await waitFor(() => expect(shortcut).toBeDefined());
+    shortcut!("new");
+    expect(ipc.tabNew).toHaveBeenCalledWith(null, false);
+    shortcut!("close");
+    expect(ipc.tabClose).toHaveBeenCalledWith(1);
+    shortcut!("next");
+    expect(ipc.tabActivate).toHaveBeenCalledWith(2);
+    shortcut!("prev");
+    expect(ipc.tabActivate).toHaveBeenCalledWith(3);
+    shortcut!("reopen");
+    expect(ipc.tabReopenClosed).toHaveBeenCalled();
+  });
+
+  it("puts the new-tab button right after the last tab", () => {
+    render(<TabStrip tabs={tabs} />);
+    const plus = screen.getByRole("button", { name: "New tab" });
+    const list = screen.getByRole("tablist");
+    expect(list.nextElementSibling).toBe(plus);
   });
 });
