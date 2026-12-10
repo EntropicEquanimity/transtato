@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ChapterRow, ChapterStatus } from "@/lib/ipc";
 
@@ -31,7 +32,58 @@ export function StatusChip({ status }: { status: ChapterStatus }) {
   );
 }
 
-export default function ChapterTable({ rows }: { rows: ChapterRow[] }) {
+function RowMenu({ label, onDelete }: { label: string; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div ref={box} className="relative inline-block" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+      <button
+        type="button"
+        aria-label={`Menu for ${label}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="px-[8px] py-[2px] rounded-[7px] text-[16px] text-[var(--tt-muted)] hover:bg-[var(--tt-sel)]"
+      >
+        ⋯
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full mt-[4px] z-20 w-[120px] py-[4px] rounded-[10px] bg-[var(--tt-panel)] border border-[var(--tt-border)] shadow-lg text-left"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onDelete();
+            }}
+            className="w-full text-left px-[12px] py-[7px] text-[13px] hover:bg-[var(--tt-sel)] text-[var(--tt-text)]"
+          >
+            Delete
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ChapterTable({
+  rows,
+  onDelete,
+}: {
+  rows: ChapterRow[];
+  onDelete?: (row: ChapterRow) => void;
+}) {
   const navigate = useNavigate();
   if (rows.length === 0) {
     return (
@@ -50,6 +102,7 @@ export default function ChapterTable({ rows }: { rows: ChapterRow[] }) {
             <th scope="col" className={th}>Novel</th>
             <th scope="col" className={th}>Status</th>
             <th scope="col" className={`${th} text-right`}>Updated</th>
+            <th scope="col" className={th}><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -61,7 +114,7 @@ export default function ChapterTable({ rows }: { rows: ChapterRow[] }) {
             >
               <td className="px-[16px] py-[12px]">
                 <button type="button" className="font-medium text-left cursor-pointer">
-                  {r.number} · {r.titleEn || r.titleSrc}
+                  {r.number}{r.part != null ? ` · Part ${r.part}` : ""} · {r.titleEn || r.titleSrc}
                 </button>
               </td>
               <td className="px-[16px] py-[12px]">{r.novelTitle}</td>
@@ -70,6 +123,9 @@ export default function ChapterTable({ rows }: { rows: ChapterRow[] }) {
               </td>
               <td className="px-[16px] py-[12px] text-right text-[var(--tt-muted)]">
                 {r.updatedAt.slice(0, 10)}
+              </td>
+              <td className="px-[8px] py-[12px] text-right" onClick={(e) => e.stopPropagation()}>
+                {onDelete && <RowMenu label={`chapter ${r.number}`} onDelete={() => onDelete(r)} />}
               </td>
             </tr>
           ))}

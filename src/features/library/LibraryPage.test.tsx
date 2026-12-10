@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type { ChapterRow, ChapterStatus, NovelSummary } from "@/lib/ipc";
@@ -9,6 +9,9 @@ vi.mock("@/lib/ipc", () => ({
   listNovels: vi.fn(),
   listChapters: vi.fn(),
   createNovel: vi.fn(),
+  updateNovel: vi.fn(),
+  deleteNovel: vi.fn(),
+  deleteChapter: vi.fn(),
 }));
 
 const novels: NovelSummary[] = [
@@ -18,7 +21,12 @@ const mk = (id: number, status: ChapterStatus): ChapterRow => ({
   id, novelId: 1, number: id, titleSrc: "章", titleEn: `Title ${id}`, url: null,
   status, rawVersion: 1, updatedAt: "2026-12-10T10:00:00", part: null, novelTitle: "The Soundless Way",
 });
-const chapters = [mk(11, "ready"), mk(12, "drafted"), mk(13, "raw")];
+const chapters = [
+  mk(11, "ready"),
+  mk(12, "drafted"),
+  mk(13, "raw"),
+  { ...mk(118, "raw"), number: 118, part: 2 },
+];
 
 function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
@@ -30,6 +38,8 @@ function setup() {
     chapters.filter((c) => !status || c.status === status)
   );
   vi.mocked(ipc.createNovel).mockResolvedValue({ ...novels[0], id: 2 });
+  vi.mocked(ipc.deleteNovel).mockResolvedValue(undefined);
+  vi.mocked(ipc.deleteChapter).mockResolvedValue(undefined);
   render(
     <MemoryRouter initialEntries={["/library"]}>
       <Routes>
@@ -81,5 +91,38 @@ describe("LibraryPage", () => {
       site: "Kakuyomu",
       bookUrlPrefix: null,
     });
+  });
+
+  it("clicking a novel filters chapters", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("button", { name: /Show chapters of The Soundless Way/ }));
+    await waitFor(() => expect(ipc.listChapters).toHaveBeenLastCalledWith(1, null));
+    await user.click(screen.getByRole("button", { name: "All novels" }));
+    await waitFor(() => expect(ipc.listChapters).toHaveBeenLastCalledWith(null, null));
+  });
+
+  it("deleting a novel asks first", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("button", { name: /Menu for The Soundless Way/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "Delete The Soundless Way and its 43 chapters? Daily backups can bring it back."
+    );
+    expect(ipc.deleteNovel).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(ipc.deleteNovel).toHaveBeenCalledWith(1));
+  });
+
+  it("status badge shows In-Progress by default", async () => {
+    setup();
+    expect(await screen.findByText("In-Progress")).toBeInTheDocument();
+  });
+
+  it("chapter row shows part", async () => {
+    setup();
+    expect(await screen.findByText(/118 · Part 2/)).toBeInTheDocument();
   });
 });
