@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "browser",
   "description": "Remote pages in the built-in browser may only report a grab result",
-  "webviews": ["browser"],
+  "webviews": ["browser-*"],
   "remote": { "urls": ["https://*"] },
   "permissions": ["allow-grab-result"]
 }

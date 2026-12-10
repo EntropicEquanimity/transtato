@@ -1,22 +1,21 @@
-//! The built-in browser: a child webview labelled `browser` inside window `main`,
-//! shown in place of the app's pages below the Browse toolbar.
+//! The built-in browser: one child webview per tab (labelled `browser-<id>`, see `tabs`)
+//! inside window `main`, shown in place of the app's pages below the Browse toolbar.
 
 #[cfg(test)]
 mod capabilities_test;
 pub mod popup;
+pub mod tabs;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::webview::{PageLoadEvent, WebviewBuilder};
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
 use tokio::sync::watch;
 
 use crate::error::{AppError, AppResult};
 
-pub const BROWSER_LABEL: &str = "browser";
 /// Setting key: wipe the browser profile when the app closes.
 pub const FORGET_ON_CLOSE_KEY: &str = "forgetLoginsOnClose";
 /// Left behind when the profile couldn't be deleted at exit; the next start deletes it.
@@ -55,18 +54,17 @@ pub fn normalize_url(input: &str) -> AppResult<url::Url> {
 
 /// Where the browser sits inside the main window, in logical pixels.
 #[derive(Debug, Clone, Copy)]
-struct Bounds {
-    top: f64,
-    left: f64,
+pub(crate) struct Bounds {
+    pub top: f64,
+    pub left: f64,
     /// Space left free under the page (for a pop-up the page view would otherwise cover).
-    bottom: f64,
+    pub bottom: f64,
 }
 
 pub struct BrowserState {
     bounds: Mutex<Bounds>,
-    current: Mutex<CurrentPage>,
-    /// Bumped every time a page finishes loading.
-    loads: watch::Sender<u64>,
+    /// Bumped every time the active tab finishes loading a page.
+    pub(crate) loads: watch::Sender<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -84,7 +82,6 @@ impl Default for BrowserState {
                 left: 220.0,
                 bottom: 0.0,
             }),
-            current: Mutex::new(CurrentPage::default()),
             loads: watch::channel(0).0,
         }
     }
@@ -96,128 +93,54 @@ impl BrowserState {
     }
 }
 
-/// Position and size the browser webview below the toolbar, filling the rest of the window.
+pub(crate) fn bounds(app: &AppHandle) -> Bounds {
+    *app.state::<BrowserState>().bounds.lock().unwrap()
+}
+
+/// Position and size every tab's webview below the toolbar, filling the rest of the window.
 pub fn layout_browser(app: &AppHandle) {
-    let (Some(win), Some(view)) = (app.get_window("main"), app.get_webview(BROWSER_LABEL)) else {
+    let Some(win) = app.get_window("main") else {
         return;
     };
     let (Ok(size), Ok(scale)) = (win.inner_size(), win.scale_factor()) else {
         return;
     };
-    let b = *app.state::<BrowserState>().bounds.lock().unwrap();
+    let b = bounds(app);
     let w = size.width as f64 / scale;
     let h = size.height as f64 / scale;
-    let _ = view.set_position(LogicalPosition::new(b.left, b.top));
-    let _ = view.set_size(LogicalSize::new(
-        (w - b.left).max(1.0),
-        (h - b.top - b.bottom).max(1.0),
-    ));
-}
-
-fn set_current(app: &AppHandle, f: impl FnOnce(&mut CurrentPage)) {
-    if let Some(state) = app.try_state::<BrowserState>() {
-        f(&mut state.current.lock().unwrap());
+    for id in tabs::all_tab_ids(app) {
+        let Some(view) = app.get_webview(&tabs::tab_label(id)) else {
+            continue;
+        };
+        let _ = view.set_position(LogicalPosition::new(b.left, b.top));
+        let _ = view.set_size(LogicalSize::new(
+            (w - b.left).max(1.0),
+            (h - b.top - b.bottom).max(1.0),
+        ));
     }
 }
 
-/// Create the browser webview (or navigate the existing one) and show it.
 /// Opens Qidian's new-tab links in place (see docs/notes/qidian-left-click.md).
 pub(crate) const SAME_TAB_JS: &str = include_str!("same_tab.js");
 
-pub fn ensure_browser(app: &AppHandle, url: url::Url) -> AppResult<()> {
-    if let Some(view) = app.get_webview(BROWSER_LABEL) {
-        view.navigate(url)
-            .map_err(|e| AppError::Invalid(e.to_string()))?;
-        let _ = view.show();
-        layout_browser(app);
-        let _ = app.emit_to("main", "view-changed", "browse");
-        return Ok(());
-    }
-
-    let main_window = app
-        .get_window("main")
-        .ok_or_else(|| AppError::NotFound("The main window".into()))?;
-    let size = main_window
-        .inner_size()
-        .map_err(|e| AppError::Invalid(e.to_string()))?;
-    let scale = main_window
-        .scale_factor()
-        .map_err(|e| AppError::Invalid(e.to_string()))?;
-    let b = *app.state::<BrowserState>().bounds.lock().unwrap();
-    let w = size.width as f64 / scale;
-    let h = size.height as f64 / scale;
-
-    let nav_app = app.clone();
-    let popup_app = app.clone();
-    let title_app = app.clone();
-    let load_app = app.clone();
-    let builder = WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(url))
-        .data_directory(profile_dir_for(app))
-        .initialization_script(SAME_TAB_JS)
-        .on_navigation(move |u| {
-            set_current(&nav_app, |c| c.url = u.to_string());
-            let _ = nav_app.emit_to("main", "browser-url", u.as_str());
-            true
-        })
-        .on_document_title_changed(move |_, title| {
-            set_current(&title_app, |c| c.title = title.clone());
-            let _ = title_app.emit_to("main", "browser-title", title);
-        })
-        .on_page_load(move |_, payload| {
-            if payload.event() == PageLoadEvent::Finished {
-                let u = payload.url().to_string();
-                set_current(&load_app, |c| c.url = u.clone());
-                let _ = load_app.emit_to("main", "browser-url", &u);
-                let _ = load_app.emit_to("main", "browser-loaded", &u);
-                if let Some(state) = load_app.try_state::<BrowserState>() {
-                    state.loads.send_modify(|n| *n += 1);
-                }
-            }
-        })
-        .on_new_window(move |url, features| popup::handle_new_window(&popup_app, url, features));
-
-    let view = main_window
-        .add_child(
-            builder,
-            LogicalPosition::new(b.left, b.top),
-            LogicalSize::new((w - b.left).max(1.0), (h - b.top - b.bottom).max(1.0)),
-        )
-        .map_err(|e| AppError::Invalid(e.to_string()))?;
-
-    #[cfg(windows)]
-    {
-        if let Err(e) = view.with_webview(|pw| popup::mute(&pw)) {
-            eprintln!("[transtato] with_webview failed: {e}");
-        }
-    }
-    let _ = view;
-    let _ = app.emit_to("main", "view-changed", "browse");
-    Ok(())
-}
-
 /// Async on purpose: a sync command runs on the main thread, and creating the webview
 /// there deadlocks on Windows (see capabilities_test::webview_creating_commands_are_async).
+/// Navigates the active tab (creating a tab if there are none).
 #[tauri::command]
 pub async fn open_url(app: AppHandle, url: String) -> Result<(), AppError> {
     let parsed = normalize_url(&url)?;
-    ensure_browser(&app, parsed)
+    tabs::navigate_active(&app, parsed)
 }
 
+/// Async: showing a tab may create its webview.
 #[tauri::command]
-pub fn show_view(app: AppHandle, view: String) -> Result<(), AppError> {
+pub async fn show_view(app: AppHandle, view: String) -> Result<(), AppError> {
     let browse = match view.as_str() {
         "browse" => true,
         "app" => false,
         other => return Err(AppError::Invalid(format!("Unknown view: {other}"))),
     };
-    if let Some(v) = app.get_webview(BROWSER_LABEL) {
-        if browse {
-            v.show().map_err(|e| AppError::Invalid(e.to_string()))?;
-            layout_browser(&app);
-        } else {
-            v.hide().map_err(|e| AppError::Invalid(e.to_string()))?;
-        }
-    }
+    tabs::set_browsing(&app, browse)?;
     let _ = app.emit_to(
         "main",
         "view-changed",
@@ -226,14 +149,10 @@ pub fn show_view(app: AppHandle, view: String) -> Result<(), AppError> {
     Ok(())
 }
 
-/// The page open in the browser, if the browser has been opened.
+/// The active tab's page, if there is a tab.
 #[tauri::command]
-pub fn browser_current(
-    app: AppHandle,
-    state: tauri::State<'_, BrowserState>,
-) -> Option<CurrentPage> {
-    app.get_webview(BROWSER_LABEL)?;
-    Some(state.current.lock().unwrap().clone())
+pub fn browser_current(app: AppHandle) -> Option<CurrentPage> {
+    tabs::active_page(&app)
 }
 
 /// The UI reports where the browser should start: below the real toolbar height (`top`)
@@ -263,15 +182,14 @@ pub fn set_browser_top(
 }
 
 #[tauri::command]
-pub fn browser_nav(app: AppHandle, action: String) -> Result<(), AppError> {
+pub async fn browser_nav(app: AppHandle, action: String) -> Result<(), AppError> {
     let js = match action.as_str() {
         "back" => "history.back()",
         "forward" => "history.forward()",
         "reload" => "location.reload()",
         other => return Err(AppError::Invalid(format!("Unknown action: {other}"))),
     };
-    let v = app
-        .get_webview(BROWSER_LABEL)
+    let v = tabs::active_webview(&app)
         .ok_or_else(|| AppError::Invalid("Open a page first.".into()))?;
     v.eval(js).map_err(|e| AppError::Invalid(e.to_string()))
 }
@@ -279,8 +197,7 @@ pub fn browser_nav(app: AppHandle, action: String) -> Result<(), AppError> {
 /// Opens the browser's developer tools. Does nothing in release builds.
 #[tauri::command]
 pub fn open_devtools(app: AppHandle) -> Result<(), AppError> {
-    let v = app
-        .get_webview(BROWSER_LABEL)
+    let v = tabs::active_webview(&app)
         .ok_or_else(|| AppError::Invalid("Open a page first.".into()))?;
     #[cfg(debug_assertions)]
     v.open_devtools();
@@ -305,10 +222,7 @@ fn remove_profile_with_retries(dir: &Path, tries: u32, wait: Duration) -> std::i
 /// Signs out of every site: closes the browser and deletes its profile folder.
 #[tauri::command]
 pub async fn forget_logins(app: AppHandle) -> Result<(), AppError> {
-    if let Some(view) = app.get_webview(BROWSER_LABEL) {
-        view.close().map_err(|e| AppError::Invalid(e.to_string()))?;
-    }
-    set_current(&app, |c| *c = CurrentPage::default());
+    tabs::close_all_webviews(&app);
     let _ = app.emit_to("main", "view-changed", "app");
     let dir = profile_dir_for(&app);
     tauri::async_runtime::spawn_blocking(move || {
@@ -344,9 +258,7 @@ pub fn on_exit(app: &AppHandle) {
     if !forget {
         return;
     }
-    if let Some(view) = app.get_webview(BROWSER_LABEL) {
-        let _ = view.close();
-    }
+    tabs::close_all_webviews(app);
     let Ok(app_data) = app.path().app_data_dir() else {
         return;
     };

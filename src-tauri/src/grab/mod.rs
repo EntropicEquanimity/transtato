@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::oneshot;
 
-use crate::browser::{BROWSER_LABEL, BrowserState};
+use crate::browser::tabs::{active_webview, is_tab_label};
+use crate::browser::BrowserState;
 use crate::db::Db;
 use crate::db::library::{self, Chapter, Novel};
 #[cfg(test)]
@@ -157,17 +158,13 @@ impl Drop for BusyGuard {
 }
 
 fn browser_url(app: &AppHandle) -> Result<String, String> {
-    let view = app
-        .get_webview(BROWSER_LABEL)
-        .ok_or("Open a chapter page first.")?;
+    let view = active_webview(app).ok_or("Open a chapter page first.")?;
     view.url().map(|u| u.to_string()).map_err(|e| e.to_string())
 }
 
 /// Runs the extractor in the browser webview and waits for the page to report back.
 async fn extract_page(app: &AppHandle) -> Result<GrabResult, String> {
-    let view = app
-        .get_webview(BROWSER_LABEL)
-        .ok_or("Open a chapter page first.")?;
+    let view = active_webview(app).ok_or("Open a chapter page first.")?;
     let url = view.url().map_err(|e| e.to_string())?;
     let (tx, rx) = oneshot::channel();
     *app.state::<GrabState>().pending.lock().unwrap() = Some(tx);
@@ -204,7 +201,7 @@ pub fn grab_result(
     state: tauri::State<'_, GrabState>,
     result: GrabResult,
 ) -> Result<(), AppError> {
-    if webview.label() != BROWSER_LABEL {
+    if !is_tab_label(webview.label()) {
         return Err(AppError::Invalid("Not allowed here".into()));
     }
     // Ignore pages that report without being asked.
@@ -311,10 +308,7 @@ impl Grabber for AppGrabber {
             .map_err(|_| "The next-chapter link is broken.".to_string())?;
         let mut loads = self.app.state::<BrowserState>().subscribe_loads();
         loads.borrow_and_update();
-        let view = self
-            .app
-            .get_webview(BROWSER_LABEL)
-            .ok_or("The browser was closed.")?;
+        let view = active_webview(&self.app).ok_or("The browser was closed.")?;
         view.navigate(parsed).map_err(|e| e.to_string())?;
         // Carry on after the timeout too: a slow page may still have its text.
         let _ = tokio::time::timeout(LOAD_TIMEOUT, loads.changed()).await;

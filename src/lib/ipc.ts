@@ -355,6 +355,32 @@ export function browserCurrent(): Promise<BrowserPage | null> {
 export function setBrowserTop(top: number, left: number, bottom?: number): Promise<void> {
   return invoke("set_browser_top", { top, left, bottom });
 }
+export interface TabInfo {
+  id: number;
+  url: string;
+  title: string;
+  active: boolean;
+  /** Whether the tab's page view exists yet (tabs from the last session load when first opened). */
+  loaded: boolean;
+}
+export function tabList(): Promise<TabInfo[]> {
+  return invoke("tab_list");
+}
+export function tabNew(url: string | null, background: boolean): Promise<TabInfo> {
+  return invoke("tab_new", { url, background });
+}
+export function tabClose(id: number): Promise<TabInfo[]> {
+  return invoke("tab_close", { id });
+}
+export function tabActivate(id: number): Promise<void> {
+  return invoke("tab_activate", { id });
+}
+export function tabMove(id: number, index: number): Promise<TabInfo[]> {
+  return invoke("tab_move", { id, index });
+}
+export function tabReopenClosed(): Promise<TabInfo | null> {
+  return invoke("tab_reopen_closed");
+}
 export function openDevtools(): Promise<void> {
   return invoke("open_devtools");
 }
@@ -381,6 +407,8 @@ async function on<T>(event: string, cb: (payload: T) => void): Promise<() => voi
 }
 export const onBrowserUrl = (cb: (url: string) => void) => on<string>("browser-url", cb);
 export const onBrowserTitle = (cb: (title: string) => void) => on<string>("browser-title", cb);
+export const onTabsChanged = (cb: (tabs: TabInfo[]) => void) =>
+  on<TabInfo[]>("tabs-changed", cb);
 export const onViewChanged = (cb: (view: "browse" | "app") => void) =>
   on<"browse" | "app">("view-changed", cb);
 export const onBatchProgress = (cb: (p: BatchProgress) => void) =>

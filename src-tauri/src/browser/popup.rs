@@ -1,13 +1,11 @@
 //! New-window policy for the built-in browser: sign-in popups get a small window that
-//! shares the browser's profile; every other new-tab link opens in place.
+//! shares the browser's profile; every other new-tab link opens as a new tab.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use tauri::webview::{NewWindowFeatures, NewWindowResponse};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
-
-use super::BROWSER_LABEL;
 
 static POPUP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -29,7 +27,7 @@ pub fn is_auth_host(url: &url::Url) -> bool {
 }
 
 /// Sign-in popups need a real window (they use `window.opener`); other new-window
-/// requests are plain links and navigate the existing browser view instead.
+/// requests are plain links and open as a tab instead.
 pub fn is_signin_popup(url: &url::Url, has_size: bool) -> bool {
     has_size || is_auth_host(url)
 }
@@ -92,15 +90,11 @@ pub fn handle_new_window(
     features: NewWindowFeatures,
 ) -> NewWindowResponse<tauri::Wry> {
     if !is_signin_popup(&url, features.size().is_some()) {
-        // Ordinary target=_blank link: stay in the single browser view. Navigate after the
-        // NewWindowRequested handler has returned, not from inside it.
-        let app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            if let Some(v) = app.get_webview(BROWSER_LABEL) {
-                let _ = v.navigate(url);
-            }
-        });
+        // Ordinary target=_blank link: open it as a new tab (foreground; WebView2 doesn't
+        // say which mouse button was used).
+        if matches!(url.scheme(), "http" | "https") {
+            super::tabs::open_from_page(app, url);
+        }
         return NewWindowResponse::Deny;
     }
 

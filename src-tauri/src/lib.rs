@@ -28,6 +28,7 @@ pub fn run() {
                 let _ = w.set_auto_resize(true);
             }
             app.manage(browser::BrowserState::default());
+            app.manage(browser::tabs::TabsState::default());
             app.manage(grab::GrabState::default());
             // After a Go back, swap in the pre-update backup before the database is opened.
             let _ = updater::restore_on_launch(&dir, db::migrations::SCHEMA_VERSION);
@@ -35,6 +36,7 @@ pub fn run() {
             let today = chrono::Local::now().date_naive();
             db.with(|conn| db::backup::daily(conn, &dir.join("backups"), today).map(|_| ()))?;
             app.manage(db);
+            browser::tabs::restore(app.handle());
             updater::spawn_background(app.handle().clone());
             app.manage(Arc::new(engines::registry::Registry::new(
                 engines::registry::Registry::default_engines(),
@@ -59,6 +61,12 @@ pub fn run() {
             browser::set_browser_top,
             browser::forget_logins,
             browser::open_devtools,
+            browser::tabs::tab_list,
+            browser::tabs::tab_new,
+            browser::tabs::tab_close,
+            browser::tabs::tab_activate,
+            browser::tabs::tab_move,
+            browser::tabs::tab_reopen_closed,
             grab::grab,
             grab::grab_result,
             grab::grab_next,

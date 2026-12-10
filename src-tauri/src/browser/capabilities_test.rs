@@ -16,9 +16,22 @@ fn load(name: &str) -> Value {
 fn browser_capability_only_grab_result() {
     let c = load("browser.json");
     assert_eq!(c["permissions"], serde_json::json!(["allow-grab-result"]));
-    assert_eq!(c["webviews"], serde_json::json!(["browser"]));
+    assert_eq!(c["webviews"], serde_json::json!(["browser-*"]));
     assert_eq!(c["remote"]["urls"], serde_json::json!(["https://*"]));
     assert!(c.get("windows").is_none());
+}
+
+/// The capability glob must match every tab webview label, and nothing the main UI uses.
+#[test]
+fn browser_capability_glob_matches_tab_labels_only() {
+    let c = load("browser.json");
+    let pat = glob::Pattern::new(c["webviews"][0].as_str().unwrap()).unwrap();
+    assert!(pat.matches("browser-1"));
+    assert!(pat.matches("browser-42"));
+    assert!(!pat.matches("main"));
+    assert!(!pat.matches("popup-0"));
+    assert!(!pat.matches("browser"));
+    assert!(crate::browser::tabs::is_tab_label("browser-1"));
 }
 
 #[test]
@@ -71,4 +84,27 @@ fn webview_creating_commands_are_async() {
         src.contains("pub async fn open_url("),
         "open_url creates the browser webview, so it must be an async command"
     );
+    for name in ["show_view", "browser_nav"] {
+        assert!(
+            src.contains(&format!("pub async fn {name}(")),
+            "{name} shows or drives a webview, so it must be an async command"
+        );
+    }
+    let tabs = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/browser/tabs.rs"),
+    )
+    .unwrap();
+    for name in [
+        "tab_list",
+        "tab_new",
+        "tab_close",
+        "tab_activate",
+        "tab_move",
+        "tab_reopen_closed",
+    ] {
+        assert!(
+            tabs.contains(&format!("pub async fn {name}(")),
+            "{name} must be an async command"
+        );
+    }
 }
