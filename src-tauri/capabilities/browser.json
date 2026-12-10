@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "browser",
-  "description": "Remote pages in the built-in browser may only report a grab result",
+  "description": "Remote pages in the built-in browser may only report a grab or WordPress fill result",
   "webviews": ["browser-*"],
   "remote": { "urls": ["https://*"] },
-  "permissions": ["allow-grab-result"]
+  "permissions": ["allow-grab-result", "allow-wp-fill-result"]
 }

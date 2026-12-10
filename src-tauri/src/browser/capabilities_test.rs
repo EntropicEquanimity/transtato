@@ -13,9 +13,9 @@ fn load(name: &str) -> Value {
 }
 
 #[test]
-fn browser_capability_only_grab_result() {
+fn browser_capability_allows_grab_and_wp_fill_result_only() {
     let c = load("browser.json");
-    assert_eq!(c["permissions"], serde_json::json!(["allow-grab-result"]));
+    assert_eq!(c["permissions"], serde_json::json!(["allow-grab-result", "allow-wp-fill-result"]));
     assert_eq!(c["webviews"], serde_json::json!(["browser-*"]));
     assert_eq!(c["remote"]["urls"], serde_json::json!(["https://*"]));
     assert!(c.get("windows").is_none());
@@ -69,6 +69,8 @@ fn main_ui_cannot_report_grab_results() {
     .unwrap();
     assert!(set.contains("\"allow-grab\""));
     assert!(!set.contains("allow-grab-result"));
+    assert!(!set.contains("allow-wp-fill-result"));
+    assert!(set.contains("allow-wp-create-post"));
 }
 
 /// Tauri runs sync commands on the main thread. On Windows, creating a webview there
@@ -107,4 +109,12 @@ fn webview_creating_commands_are_async() {
             "{name} must be an async command"
         );
     }
+    let wp = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/wordpress/mod.rs"),
+    )
+    .unwrap();
+    assert!(
+        wp.contains("pub async fn wp_create_post("),
+        "wp_create_post creates a tab webview, so it must be an async command"
+    );
 }

@@ -2,7 +2,7 @@ use std::fs;
 
 /// Commands that only the browser webview may call (capabilities/browser.json).
 /// The main UI gets every other command registered in `src/lib.rs`.
-const BROWSER_ONLY: &[&str] = &["grab_result"];
+const BROWSER_ONLY: &[&str] = &["grab_result", "wp_fill_result"];
 
 /// Command names listed in the `generate_handler![...]` block of `src/lib.rs`.
 fn handler_commands(src: &str) -> Vec<String> {

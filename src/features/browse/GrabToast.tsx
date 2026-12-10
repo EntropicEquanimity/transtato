@@ -12,7 +12,8 @@ export type ToastState =
     }
   | { kind: "garbled"; reason: string }
   | { kind: "error"; message: string }
-  | { kind: "batch"; progress: BatchProgress };
+  | { kind: "batch"; progress: BatchProgress }
+  | { kind: "wp"; ok: boolean; heading: string; detail: string };
 
 const stopText: Record<BatchStopReason, string> = {
   noNextUrl: "There was no next-chapter link to follow.",
@@ -81,6 +82,11 @@ export default function GrabToast({
       ok = false;
       heading = "Couldn't grab this page";
       detail = toast.message;
+      break;
+    case "wp":
+      ok = toast.ok;
+      heading = toast.heading;
+      detail = toast.detail;
       break;
     case "batch": {
       const p = toast.progress;

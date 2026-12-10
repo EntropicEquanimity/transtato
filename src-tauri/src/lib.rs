@@ -8,6 +8,7 @@ mod keys;
 mod translate;
 mod updater;
 mod usage;
+mod wordpress;
 
 use std::sync::Arc;
 
@@ -30,6 +31,7 @@ pub fn run() {
             app.manage(browser::BrowserState::default());
             app.manage(browser::tabs::TabsState::default());
             app.manage(grab::GrabState::default());
+            app.manage(wordpress::WpState::default());
             // After a Go back, swap in the pre-update backup before the database is opened.
             let _ = updater::restore_on_launch(&dir, db::migrations::SCHEMA_VERSION);
             let db = db::Db::open(&dir.join("transtato.sqlite"))?;
@@ -72,6 +74,8 @@ pub fn run() {
             grab::grab_next,
             grab::stop_grab,
             grab::save_grab,
+            wordpress::wp_create_post,
+            wordpress::wp_fill_result,
             db::get_setting,
             db::set_setting,
             keys::set_engine_key,

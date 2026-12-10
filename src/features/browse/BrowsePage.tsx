@@ -24,6 +24,7 @@ import BookmarksBar from "./BookmarksBar";
 import { findByUrl, togglePage } from "./bookmarkOps";
 import BrowserToolbar from "./BrowserToolbar";
 import TabStrip from "./TabStrip";
+import { fillNotice, onWpFillResult } from "@/features/wordpress/wpApi";
 import GrabToast, { type ToastState } from "./GrabToast";
 
 const errorText = (e: unknown, fallback: string) =>
@@ -78,6 +79,7 @@ export default function BrowsePage() {
         setBatch(p);
         if (p.finished) setToast({ kind: "batch", progress: p });
       }),
+      onWpFillResult((r) => setToast({ kind: "wp", ...fillNotice(r) })),
     ];
     return () => {
       unlisten.forEach((u) => u.then((f) => f()).catch(() => {}));
