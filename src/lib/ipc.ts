@@ -207,3 +207,138 @@ export async function pickImportFile(): Promise<string | null> {
   });
   return typeof r === "string" ? r : null;
 }
+
+// ---- Settings: engines, usage, browser, about ----
+export interface EngineConfig {
+  baseUrl?: string;
+  model?: string;
+  region?: string;
+}
+export interface UsageRow {
+  engineId: string;
+  month: string;
+  chars: number;
+  freeLimit: number | null;
+}
+
+export function setEngineKey(engineId: string, key: string): Promise<{ saved: boolean }> {
+  return invoke("set_engine_key", { engineId, key });
+}
+export function engineHasKey(engineId: string): Promise<boolean> {
+  return invoke("engine_has_key", { engineId });
+}
+export function testEngine(engineId: string): Promise<unknown> {
+  return invoke("test_engine", { engineId });
+}
+export function setEngineEnabled(engineId: string, enabled: boolean): Promise<void> {
+  return invoke("set_engine_enabled", { engineId, enabled });
+}
+export function setEngineOrder(ids: string[]): Promise<void> {
+  return invoke("set_engine_order", { ids });
+}
+export function setEngineConfig(engineId: string, config: EngineConfig): Promise<void> {
+  return invoke("set_engine_config", { engineId, config });
+}
+export function getUsage(): Promise<UsageRow[]> {
+  return invoke("get_usage");
+}
+export function setFreeLimit(engineId: string, chars: number): Promise<void> {
+  return invoke("set_free_limit", { engineId, chars });
+}
+export function openUrl(url: string): Promise<void> {
+  return invoke("open_url", { url });
+}
+export function showView(view: "browse" | "app"): Promise<void> {
+  return invoke("show_view", { view });
+}
+export function forgetLogins(): Promise<void> {
+  return invoke("forget_logins");
+}
+export async function appVersion(): Promise<string> {
+  try {
+    const { getVersion } = await import("@tauri-apps/api/app");
+    return await getVersion();
+  } catch {
+    return "0.1.0";
+  }
+}
+/** Opens a link in the user's normal web browser. */
+export async function openExternal(url: string): Promise<void> {
+  try {
+    const { openUrl: open } = await import("@tauri-apps/plugin-opener");
+    await open(url);
+  } catch {
+    window.open(url, "_blank", "noopener");
+  }
+}
+
+// ---- Built-in browser and grabbing ----
+// (openUrl, showView and forgetLogins are above, with the settings wrappers.)
+export interface BrowserPage {
+  url: string;
+  title: string;
+}
+export type GarbleVerdict = { kind: "ok" } | { kind: "garbled"; reason: string };
+export interface GrabResult {
+  url: string;
+  title: string;
+  paragraphs: string[];
+  nextUrl: string | null;
+}
+export interface GrabDone {
+  result: GrabResult;
+  verdict: GarbleVerdict;
+  novelId: number | null;
+  novelTitle: string | null;
+  /** Set when the chapter was saved. */
+  chapter: Chapter | null;
+}
+export type BatchStopReason = "noNextUrl" | "garbled" | "loginWall" | "error" | "stopped";
+export interface BatchProgress {
+  done: number;
+  total: number;
+  stoppedReason?: BatchStopReason;
+  message?: string;
+  finished: boolean;
+}
+
+export function browserNav(action: "back" | "forward" | "reload"): Promise<void> {
+  return invoke("browser_nav", { action });
+}
+export function browserCurrent(): Promise<BrowserPage | null> {
+  return invoke("browser_current");
+}
+/** Where the browser starts: below the toolbar (`top`) and right of the sidebar (`left`). */
+export function setBrowserTop(top: number, left: number): Promise<void> {
+  return invoke("set_browser_top", { top, left });
+}
+export function openDevtools(): Promise<void> {
+  return invoke("open_devtools");
+}
+export function grab(): Promise<GrabDone> {
+  return invoke("grab");
+}
+/** Saves a grab into a picked or new novel; `bookUrlPrefix` lets later grabs find the novel. */
+export function saveGrab(
+  novelId: number,
+  result: GrabResult,
+  bookUrlPrefix: string | null
+): Promise<Chapter> {
+  return invoke("save_grab", { novelId, result, bookUrlPrefix });
+}
+export function grabNext(n: number): Promise<void> {
+  return invoke("grab_next", { n });
+}
+export function stopGrab(): Promise<void> {
+  return invoke("stop_grab");
+}
+async function on<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  return listen<T>(event, (ev) => cb(ev.payload));
+}
+export const onBrowserUrl = (cb: (url: string) => void) => on<string>("browser-url", cb);
+export const onBrowserTitle = (cb: (title: string) => void) => on<string>("browser-title", cb);
+export const onViewChanged = (cb: (view: "browse" | "app") => void) =>
+  on<"browse" | "app">("view-changed", cb);
+export const onBatchProgress = (cb: (p: BatchProgress) => void) =>
+  on<BatchProgress>("batch-progress", cb);

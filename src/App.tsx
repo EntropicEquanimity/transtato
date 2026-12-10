@@ -2,6 +2,9 @@ import { NavLink, Navigate, Routes, Route } from "react-router-dom";
 import type { ReactNode } from "react";
 import LibraryPage from "@/features/library/LibraryPage";
 import TranslatePage from "@/features/translate/TranslatePage";
+import BrowsePage from "@/features/browse/BrowsePage";
+import SettingsPage from "@/features/settings/SettingsPage";
+import UsageMeter from "@/features/settings/UsageMeter";
 
 const navLinks: { to: string; label: string; pill?: string }[] = [
   { to: "/library", label: "Library" },
@@ -50,6 +53,7 @@ export function Sidebar() {
           )}
         </NavLink>
       ))}
+      <UsageMeter />
     </nav>
   );
 }
@@ -81,7 +85,7 @@ export default function App() {
           path="/translate/:chapterId?"
           element={<TranslatePage />}
         />
-        <Route path="/browse" element={<Page title="Browse" />} />
+        <Route path="/browse" element={<BrowsePage />} />
         <Route
           path="/glossary"
           element={
@@ -94,7 +98,7 @@ export default function App() {
         />
         <Route
           path="/settings/:tab?"
-          element={<Page title="Settings" />}
+          element={<SettingsPage />}
         />
       </Routes>
     </div>

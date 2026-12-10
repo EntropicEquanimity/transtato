@@ -1,0 +1,95 @@
+import { useEffect, useState } from "react";
+import { getSetting, setSetting, type ExportFormat, type ExportMode } from "@/lib/ipc";
+
+const formats: { id: ExportFormat; label: string }[] = [
+  { id: "docx", label: ".docx" },
+  { id: "txt", label: ".txt" },
+  { id: "md", label: ".md" },
+];
+
+const base = "Ch12 - Twenty Years";
+
+export function exampleNames(mode: ExportMode, format: ExportFormat): string[] {
+  if (mode === "oneFile") return [`${base}.${format}`];
+  return ["raw", "draft", "Google Translate", "DeepL"].map((s) => `${base} - ${s}.${format}`);
+}
+
+const modes: { id: ExportMode; name: string; desc: string }[] = [
+  {
+    id: "oneFile",
+    name: "Everything in one file",
+    desc: "The raw chapter and every translation, one after another, in a single file.",
+  },
+  {
+    id: "split",
+    name: "Separate files",
+    desc: "One file for each translation, and the raw chapter in its own file.",
+  },
+];
+
+export default function ExportTab() {
+  const [mode, setMode] = useState<ExportMode>("oneFile");
+  const [format, setFormat] = useState<ExportFormat>("docx");
+
+  useEffect(() => {
+    getSetting<ExportMode>("exportMode", "oneFile").then(setMode);
+    getSetting<ExportFormat>("exportFormat", "docx").then(setFormat);
+  }, []);
+
+  function chooseMode(m: ExportMode) {
+    setMode(m);
+    setSetting("exportMode", m).catch(() => {});
+  }
+  function chooseFormat(f: ExportFormat) {
+    setFormat(f);
+    setSetting("exportFormat", f).catch(() => {});
+  }
+
+  return (
+    <div className="max-w-[760px] flex flex-col gap-[18px]">
+      <p className="text-[13px] text-[var(--tt-muted)]">How chapters are saved when you press Export.</p>
+      <div className="grid grid-cols-2 gap-[12px]">
+        {modes.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            aria-pressed={mode === m.id}
+            onClick={() => chooseMode(m.id)}
+            className={`text-left p-[16px] rounded-[12px] bg-[var(--tt-panel)] flex flex-col gap-[8px] ${
+              mode === m.id ? "border-2 border-[var(--tt-accent)]" : "border border-[var(--tt-border)]"
+            }`}
+          >
+            <span className="text-[14px] font-semibold">{m.name}</span>
+            <span className="text-[13px] text-[var(--tt-muted)] leading-[1.5]">{m.desc}</span>
+            <span
+              data-testid={`examples-${m.id}`}
+              className="font-mono text-[12px] text-[var(--tt-ink)] whitespace-pre-line leading-[1.7]"
+            >
+              {exampleNames(m.id, format).join("\n")}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div>
+        <div className="text-[13px] font-medium mb-[8px]">File type</div>
+        <div role="group" aria-label="File type" className="flex gap-[8px]">
+          {formats.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={format === f.id}
+              onClick={() => chooseFormat(f.id)}
+              className={`px-[14px] py-[7px] rounded-full text-[13px] border ${
+                format === f.id
+                  ? "bg-[var(--tt-accent)] border-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold"
+                  : "border-[var(--tt-border)]"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
