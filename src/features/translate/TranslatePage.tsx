@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useReducer, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import {
+  chapterAsText,
+  exportChapter,
+  getChapter,
+  getSetting,
+  pickFolder,
+  setChapterStatus,
+  setSetting,
+  type ChapterDetail,
+  type ChapterStatus,
+  type ExportFormat,
+  type ExportMode,
+} from "@/lib/ipc";
+import { statusLabels } from "@/features/library/ChapterTable";
+import ChapterView from "./ChapterView";
+import TranslatePanel from "./TranslatePanel";
+import { selectionReducer } from "./selection";
+
+const statuses: ChapterStatus[] = ["raw", "drafted", "edited", "proofread", "ready"];
+const outline =
+  "px-[14px] py-[9px] rounded-[8px] border border-[var(--tt-border)] text-[14px] text-[var(--tt-text)]";
+
+export default function TranslatePage() {
+  const { chapterId } = useParams();
+  const id = chapterId ? Number(chapterId) : null;
+  const [detail, setDetail] = useState<ChapterDetail | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [selected, dispatch] = useReducer(selectionReducer, [] as number[]);
+  const [showDrafts, setShowDrafts] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelRun, setPanelRun] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (id === null || Number.isNaN(id)) return;
+    try {
+      setDetail(await getChapter(id));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    setDetail(null);
+    setPanelOpen(false);
+    setNotice(null);
+    void load();
+  }, [load]);
+
+  if (id === null || Number.isNaN(id)) {
+    return (
+      <main className="flex-1 min-w-0 px-[32px] py-[28px] flex flex-col gap-[12px]">
+        <h1 className="text-[26px] font-semibold tracking-tight">Translate</h1>
+        <p className="text-[var(--tt-muted)]">
+          Pick a chapter to translate. Open the{" "}
+          <Link to="/library" className="underline text-[var(--tt-ink)]">
+            Library
+          </Link>{" "}
+          and choose one.
+        </p>
+      </main>
+    );
+  }
+  if (failed) {
+    return (
+      <main className="flex-1 min-w-0 px-[32px] py-[28px] flex flex-col gap-[12px]">
+        <h1 className="text-[26px] font-semibold tracking-tight">Translate</h1>
+        <p role="alert" className="text-[var(--tt-muted)]">
+          Couldn't open this chapter. Go back to the{" "}
+          <Link to="/library" className="underline text-[var(--tt-ink)]">
+            Library
+          </Link>{" "}
+          and try again.
+        </p>
+      </main>
+    );
+  }
+  if (!detail) {
+    return <main className="flex-1 px-[32px] py-[28px] text-[var(--tt-muted)]">Opening chapter…</main>;
+  }
+
+  const { chapter, paragraphs } = detail;
+  const drafted = paragraphs.filter((p) => !!p.draft).length;
+  const selectedParagraphs = selected.map((i) => paragraphs[i]).filter(Boolean);
+
+  async function doExport() {
+    setNotice(null);
+    try {
+      const mode = await getSetting<ExportMode>("exportMode", "oneFile");
+      const format = await getSetting<ExportFormat>("exportFormat", "docx");
+      const last = await getSetting<string | null>("lastExportDir", null);
+      const dir = await pickFolder(last);
+      if (!dir) return;
+      const files = await exportChapter(chapter.id, mode, format, dir);
+      await setSetting("lastExportDir", dir);
+      setNotice(
+        `Saved ${files.length === 1 ? "1 file" : `${files.length} files`} to ${dir}`
+      );
+    } catch {
+      setNotice("Couldn't export this chapter. Check that the folder can be written to.");
+    }
+  }
+
+  async function copyDraft() {
+    setNotice(null);
+    try {
+      await navigator.clipboard.writeText(await chapterAsText(chapter.id));
+      setNotice("Draft copied to the clipboard.");
+    } catch {
+      setNotice("Couldn't copy the draft.");
+    }
+  }
+
+  async function changeStatus(status: ChapterStatus) {
+    try {
+      await setChapterStatus(chapter.id, status);
+      setDetail({ ...detail!, chapter: { ...chapter, status } });
+    } catch {
+      setNotice("Couldn't change the status.");
+    }
+  }
+
+  return (
+    <main className="flex-1 min-w-0 h-screen flex">
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="flex flex-wrap items-center gap-[10px] px-[28px] py-[16px] border-b border-[var(--tt-border)]">
+          <div className="flex flex-col gap-[2px] mr-auto min-w-0">
+            <span className="text-[12px] text-[var(--tt-muted)]">{chapter.titleSrc}</span>
+            <h1 className="text-[20px] font-semibold tracking-tight truncate">
+              Chapter {chapter.number}
+              {chapter.titleEn ? ` — ${chapter.titleEn}` : ""}
+            </h1>
+          </div>
+          <span
+            className="px-[10px] py-[5px] rounded-full text-[12px] font-medium"
+            style={{ background: "rgba(242,181,68,0.16)", color: "var(--tt-ink)" }}
+          >
+            {drafted} of {paragraphs.length} paragraphs drafted
+          </span>
+          <label className="flex items-center gap-[6px] text-[13px] text-[var(--tt-muted)]">
+            Status
+            <select
+              value={chapter.status}
+              onChange={(e) => changeStatus(e.target.value as ChapterStatus)}
+              className="px-[8px] py-[6px] rounded-[8px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]"
+            >
+              {statuses.map((s) => (
+                <option key={s} value={s}>
+                  {statusLabels[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className={outline} onClick={copyDraft}>
+            Copy draft
+          </button>
+          <button type="button" className={outline} onClick={doExport}>
+            Export
+          </button>
+        </header>
+        <div className="flex flex-wrap items-center gap-[10px] px-[28px] py-[10px] border-b border-[var(--tt-border)]">
+          <span className="text-[13px] text-[var(--tt-muted)] mr-auto">
+            {notice ??
+              "Click a paragraph to select it, Shift-click to select several, then press Translate selection."}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowDrafts((v) => !v)}
+            className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px]"
+          >
+            {showDrafts ? "Hide drafts" : "Show drafts"}
+          </button>
+          <button
+            type="button"
+            disabled={selected.length === 0}
+            onClick={() => {
+              setPanelRun((r) => r + 1);
+              setPanelOpen(true);
+            }}
+            className="px-[16px] py-[8px] rounded-[8px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold disabled:opacity-50"
+          >
+            Translate selection
+          </button>
+        </div>
+        <div className="flex-1 min-h-0">
+          <ChapterView
+            paragraphs={paragraphs}
+            selected={selected}
+            showDrafts={showDrafts}
+            onSelect={(index, shift) =>
+              dispatch({ type: shift ? "shiftClick" : "click", index })
+            }
+          />
+        </div>
+      </div>
+      {panelOpen && selectedParagraphs.length > 0 && (
+        <TranslatePanel
+          key={panelRun}
+          chapter={chapter}
+          selected={selectedParagraphs}
+          onInserted={() => void load()}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
+    </main>
+  );
+}

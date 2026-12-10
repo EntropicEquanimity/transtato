@@ -1,5 +1,7 @@
 import { NavLink, Navigate, Routes, Route } from "react-router-dom";
 import type { ReactNode } from "react";
+import LibraryPage from "@/features/library/LibraryPage";
+import TranslatePage from "@/features/translate/TranslatePage";
 
 const navLinks: { to: string; label: string; pill?: string }[] = [
   { to: "/library", label: "Library" },
@@ -74,10 +76,10 @@ export default function App() {
       <Sidebar />
       <Routes>
         <Route path="/" element={<Navigate to="/library" replace />} />
-        <Route path="/library" element={<Page title="Library" />} />
+        <Route path="/library" element={<LibraryPage />} />
         <Route
           path="/translate/:chapterId?"
-          element={<Page title="Translate" />}
+          element={<TranslatePage />}
         />
         <Route path="/browse" element={<Page title="Browse" />} />
         <Route
