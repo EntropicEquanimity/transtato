@@ -1,0 +1,115 @@
+import { useNavigate } from "react-router-dom";
+import type { BatchProgress, BatchStopReason } from "@/lib/ipc";
+
+export type ToastState =
+  | {
+      kind: "saved";
+      chapterId: number;
+      chapterNumber: number;
+      paragraphs: number;
+      novelTitle: string | null;
+    }
+  | { kind: "garbled"; reason: string }
+  | { kind: "error"; message: string }
+  | { kind: "batch"; progress: BatchProgress };
+
+const stopText: Record<BatchStopReason, string> = {
+  noNextUrl: "There was no next-chapter link to follow.",
+  garbled: "A page had scrambled text, so it wasn't saved.",
+  loginWall: "A page had almost no text. You may need to sign in or unlock the chapter.",
+  error: "Something went wrong.",
+  stopped: "You stopped it.",
+};
+
+function Badge({ ok }: { ok: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="w-[22px] h-[22px] rounded-full flex items-center justify-center text-[13px] shrink-0"
+      style={ok ? { background: "#11291F", color: "#7EDDB0" } : { background: "#2E2412", color: "#F2B544" }}
+    >
+      {ok ? "✓" : "!"}
+    </span>
+  );
+}
+
+export default function GrabToast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void }) {
+  const navigate = useNavigate();
+
+  let ok = true;
+  let heading: string;
+  let detail: string;
+  let translateId: number | null = null;
+
+  switch (toast.kind) {
+    case "saved": {
+      heading = `Chapter ${toast.chapterNumber} grabbed`;
+      const parts = [
+        `${toast.paragraphs} paragraph${toast.paragraphs === 1 ? "" : "s"}`,
+        "no garbled text",
+      ];
+      if (toast.novelTitle) parts.push(`added to ${toast.novelTitle}`);
+      detail = parts.join(" · ");
+      translateId = toast.chapterId;
+      break;
+    }
+    case "garbled":
+      ok = false;
+      heading = "Scrambled text: nothing was saved";
+      detail = toast.reason;
+      break;
+    case "error":
+      ok = false;
+      heading = "Couldn't grab this page";
+      detail = toast.message;
+      break;
+    case "batch": {
+      const p = toast.progress;
+      ok = !p.stoppedReason || p.stoppedReason === "noNextUrl";
+      heading = `Grabbed ${p.done} of ${p.total} chapters`;
+      detail = p.stoppedReason
+        ? [stopText[p.stoppedReason], p.message].filter(Boolean).join(" ")
+        : "All done. Find them in your Library.";
+      break;
+    }
+  }
+
+  return (
+    <div
+      role="status"
+      className="w-[360px] max-w-full box-border p-[14px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] shadow-lg flex flex-col gap-[10px]"
+    >
+      <div className="flex items-center gap-[8px]">
+        <Badge ok={ok} />
+        <span className="font-semibold">{heading}</span>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss"
+          className="ml-auto border-0 bg-transparent text-[var(--tt-muted)] text-[16px]"
+        >
+          ×
+        </button>
+      </div>
+      <span className="text-[13px] text-[var(--tt-muted)]">{detail}</span>
+      <div className="flex gap-[8px]">
+        {translateId !== null && (
+          <button
+            type="button"
+            onClick={() => navigate(`/translate/${translateId}`)}
+            className="flex-1 p-[9px] rounded-[8px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold"
+          >
+            Translate now
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="flex-1 p-[9px] rounded-[8px] border border-[var(--tt-border)] bg-transparent text-[var(--tt-text)]"
+        >
+          Keep browsing
+        </button>
+      </div>
+    </div>
+  );
+}
