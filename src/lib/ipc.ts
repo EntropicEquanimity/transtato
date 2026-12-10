@@ -342,3 +342,47 @@ export const onViewChanged = (cb: (view: "browse" | "app") => void) =>
   on<"browse" | "app">("view-changed", cb);
 export const onBatchProgress = (cb: (p: BatchProgress) => void) =>
   on<BatchProgress>("batch-progress", cb);
+
+// ---- Bookmarks ----
+export interface Bookmark {
+  id: number;
+  parentId: number | null;
+  kind: "link" | "folder";
+  title: string;
+  url: string | null;
+  position: number;
+}
+export function listBookmarks(): Promise<Bookmark[]> {
+  return invoke("list_bookmarks");
+}
+export function addBookmark(title: string, url: string, parentId?: number | null): Promise<Bookmark> {
+  return invoke("add_bookmark", { title, url, parentId: parentId ?? null });
+}
+export function renameBookmark(id: number, title: string): Promise<void> {
+  return invoke("rename_bookmark", { id, title });
+}
+export function deleteBookmark(id: number): Promise<void> {
+  return invoke("delete_bookmark", { id });
+}
+export function moveBookmark(id: number, parentId: number | null, position: number): Promise<void> {
+  return invoke("move_bookmark", { id, parentId, position });
+}
+export function makeFolderFromDrop(draggedId: number, targetId: number): Promise<number> {
+  return invoke("make_folder_from_drop", { draggedId, targetId });
+}
+
+export interface UpdateInfo {
+  version: string;
+  current: string;
+  notes: string;
+}
+export function checkUpdate(force: boolean): Promise<UpdateInfo | null> {
+  return invoke("check_update", { force });
+}
+export function installUpdate(): Promise<void> {
+  return invoke("install_update");
+}
+export function goBack(): Promise<string> {
+  return invoke("go_back");
+}
+export const onUpdateReady = (cb: (u: UpdateInfo) => void) => on<UpdateInfo>("update-ready", cb);

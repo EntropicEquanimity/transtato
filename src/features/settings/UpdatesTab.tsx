@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { getSetting, setSetting } from "@/lib/ipc";
+import { getSetting, goBack, setSetting } from "@/lib/ipc";
+import UpdateCheck from "./UpdateCheck";
 
 type UpdateMode = "Tell" | "Auto" | "Off";
 
@@ -12,6 +13,7 @@ const modes: { id: UpdateMode; label: string; desc: string }[] = [
 export default function UpdatesTab() {
   const [mode, setMode] = useState<UpdateMode>("Tell");
   const [beta, setBeta] = useState(false);
+  const [backMessage, setBackMessage] = useState<string | null>(null);
 
   useEffect(() => {
     getSetting<UpdateMode>("updateMode", "Tell").then(setMode);
@@ -26,6 +28,15 @@ export default function UpdatesTab() {
     const next = !beta;
     setBeta(next);
     setSetting("betaUpdates", next).catch(() => {});
+  }
+
+  async function doGoBack() {
+    if (!window.confirm("Go back to the previous version? Transtato will close and install it.")) return;
+    try {
+      await goBack();
+    } catch (e) {
+      setBackMessage((e as { message?: string })?.message ?? "Couldn't go back.");
+    }
   }
 
   return (
@@ -69,17 +80,20 @@ export default function UpdatesTab() {
           />
         </button>
       </div>
+      <UpdateCheck />
       <div>
         <button
           type="button"
-          disabled
-          className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px] disabled:opacity-40"
+          onClick={doGoBack}
+          className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px]"
         >
-          Check now
+          Go back to the previous version
         </button>
         <p className="text-[12px] text-[var(--tt-muted)] mt-[6px]">
-          Checking for updates isn't switched on in this version yet. Your choices above are saved for when it is.
+          Installs the version before this one. Your library is kept; if the older version can't read it, your
+          backup from before the update is put back.
         </p>
+        {backMessage && <p className="text-[13px] mt-[6px]">{backMessage}</p>}
       </div>
     </div>
   );

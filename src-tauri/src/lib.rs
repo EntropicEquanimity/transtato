@@ -6,6 +6,7 @@ mod grab;
 mod io;
 mod keys;
 mod translate;
+mod updater;
 mod usage;
 
 use std::sync::Arc;
@@ -17,6 +18,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             browser::on_startup(&dir);
@@ -26,10 +29,13 @@ pub fn run() {
             }
             app.manage(browser::BrowserState::default());
             app.manage(grab::GrabState::default());
+            // After a Go back, swap in the pre-update backup before the database is opened.
+            let _ = updater::restore_on_launch(&dir, db::migrations::SCHEMA_VERSION);
             let db = db::Db::open(&dir.join("transtato.sqlite"))?;
             let today = chrono::Local::now().date_naive();
             db.with(|conn| db::backup::daily(conn, &dir.join("backups"), today).map(|_| ()))?;
             app.manage(db);
+            updater::spawn_background(app.handle().clone());
             app.manage(Arc::new(engines::registry::Registry::new(
                 engines::registry::Registry::default_engines(),
             )));
@@ -70,6 +76,15 @@ pub fn run() {
             translate::translate,
             usage::get_usage,
             usage::set_free_limit,
+            updater::check_update,
+            updater::install_update,
+            updater::go_back,
+            db::bookmarks::commands::list_bookmarks,
+            db::bookmarks::commands::add_bookmark,
+            db::bookmarks::commands::rename_bookmark,
+            db::bookmarks::commands::delete_bookmark,
+            db::bookmarks::commands::move_bookmark,
+            db::bookmarks::commands::make_folder_from_drop,
             db::library::commands::list_novels,
             db::library::commands::create_novel,
             db::library::commands::list_chapters,

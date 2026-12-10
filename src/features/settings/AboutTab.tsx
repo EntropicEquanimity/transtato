@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { appVersion, openExternal } from "@/lib/ipc";
+import UpdateCheck from "./UpdateCheck";
 
 export const SPONSOR_URL = "https://www.instagram.com/buildwithliann/";
 export const REPO_URL = "https://github.com/EntropicEquanimity/transtato";
@@ -37,13 +38,7 @@ export default function AboutTab() {
           <div className="text-[16px] font-semibold">Transtato</div>
           <div className="text-[13px] text-[var(--tt-muted)]">Version {version}</div>
         </div>
-        <button
-          type="button"
-          disabled
-          className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px] disabled:opacity-40"
-        >
-          Check for updates
-        </button>
+        <UpdateCheck label="Check for updates" />
       </div>
 
       <div className="p-[16px] rounded-[12px] bg-[var(--tt-panel)] border border-[var(--tt-border)] flex flex-col gap-[4px]">

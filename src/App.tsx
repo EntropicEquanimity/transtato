@@ -5,6 +5,9 @@ import TranslatePage from "@/features/translate/TranslatePage";
 import BrowsePage from "@/features/browse/BrowsePage";
 import SettingsPage from "@/features/settings/SettingsPage";
 import UsageMeter from "@/features/settings/UsageMeter";
+import UpdateBanner from "@/components/UpdateBanner";
+import HelpMenu from "@/features/onboarding/HelpMenu";
+import { useFirstRunTour } from "@/features/onboarding/useTour";
 
 const navLinks: { to: string; label: string; pill?: string }[] = [
   { to: "/library", label: "Library" },
@@ -18,6 +21,7 @@ export function Sidebar() {
   return (
     <nav
       aria-label="Main"
+      data-tour="sidebar"
       className="w-[220px] h-screen sticky top-0 flex flex-col gap-[6px] bg-[var(--tt-nav)] border-r border-[var(--tt-border)] px-[12px] py-[20px] shrink-0"
     >
       <div className="flex items-center gap-[10px] mb-[14px] px-[12px]">
@@ -36,6 +40,7 @@ export function Sidebar() {
         <NavLink
           key={to}
           to={to}
+          data-tour={`nav-${label.toLowerCase()}`}
           className={({ isActive }) =>
             [
               "flex items-center gap-[8px] px-[12px] py-[10px] rounded-lg text-[14px] no-underline transition-colors",
@@ -54,6 +59,7 @@ export function Sidebar() {
         </NavLink>
       ))}
       <UsageMeter />
+      <HelpMenu />
     </nav>
   );
 }
@@ -70,6 +76,7 @@ function Page({ title, children }: { title: string; children?: ReactNode }) {
 }
 
 export default function App() {
+  useFirstRunTour();
   return (
     <div
       className="min-h-screen flex bg-[var(--tt-bg)] text-[var(--tt-text)]"
@@ -78,6 +85,7 @@ export default function App() {
       }}
     >
       <Sidebar />
+      <UpdateBanner />
       <Routes>
         <Route path="/" element={<Navigate to="/library" replace />} />
         <Route path="/library" element={<LibraryPage />} />
