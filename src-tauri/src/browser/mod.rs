@@ -192,8 +192,10 @@ pub fn ensure_browser(app: &AppHandle, url: url::Url) -> AppResult<()> {
     Ok(())
 }
 
+/// Async on purpose: a sync command runs on the main thread, and creating the webview
+/// there deadlocks on Windows (see capabilities_test::webview_creating_commands_are_async).
 #[tauri::command]
-pub fn open_url(app: AppHandle, url: String) -> Result<(), AppError> {
+pub async fn open_url(app: AppHandle, url: String) -> Result<(), AppError> {
     let parsed = normalize_url(&url)?;
     ensure_browser(&app, parsed)
 }

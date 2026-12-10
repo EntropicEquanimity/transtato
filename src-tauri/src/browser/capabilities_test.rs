@@ -57,3 +57,18 @@ fn main_ui_cannot_report_grab_results() {
     assert!(set.contains("\"allow-grab\""));
     assert!(!set.contains("allow-grab-result"));
 }
+
+/// Tauri runs sync commands on the main thread. On Windows, creating a webview there
+/// deadlocks: the half-made browser covers the content area and every later sync command
+/// waits forever. Any command that creates a webview must be `async`.
+#[test]
+fn webview_creating_commands_are_async() {
+    let src = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/browser/mod.rs"),
+    )
+    .unwrap();
+    assert!(
+        src.contains("pub async fn open_url("),
+        "open_url creates the browser webview, so it must be an async command"
+    );
+}
