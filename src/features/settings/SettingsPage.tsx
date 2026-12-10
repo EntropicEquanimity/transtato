@@ -4,6 +4,7 @@ import AppearanceTab from "./AppearanceTab";
 import ExportTab from "./ExportTab";
 import BrowserTab from "./BrowserTab";
 import WordPressTab from "./WordPressTab";
+import NarrationTab from "./NarrationTab";
 import UpdatesTab from "./UpdatesTab";
 import AboutTab from "./AboutTab";
 
@@ -13,6 +14,7 @@ const tabs: { slug: string; label: string; Component: () => React.JSX.Element }[
   { slug: "export", label: "Saving and export", Component: ExportTab },
   { slug: "browser", label: "Browser and logins", Component: BrowserTab },
   { slug: "wordpress", label: "WordPress", Component: WordPressTab },
+  { slug: "narration", label: "Narration", Component: NarrationTab },
   { slug: "updates", label: "Updates", Component: UpdatesTab },
   { slug: "about", label: "About and credits", Component: AboutTab },
 ];

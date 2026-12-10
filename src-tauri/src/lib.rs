@@ -5,6 +5,7 @@ mod error;
 mod grab;
 mod io;
 mod keys;
+mod narration;
 mod translate;
 mod updater;
 mod usage;
@@ -74,6 +75,10 @@ pub fn run() {
             grab::grab_next,
             grab::stop_grab,
             grab::save_grab,
+            narration::narration_status,
+            narration::narration_download,
+            narration::narration_remove,
+            narration::narrate,
             wordpress::wp_create_post,
             wordpress::wp_fill_result,
             db::get_setting,

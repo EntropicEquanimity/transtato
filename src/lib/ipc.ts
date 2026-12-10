@@ -457,3 +457,40 @@ export function goBack(): Promise<string> {
   return invoke("go_back");
 }
 export const onUpdateReady = (cb: (u: UpdateInfo) => void) => on<UpdateInfo>("update-ready", cb);
+
+// ---- Downloadable narration voices ----
+export interface NarrationVoice {
+  id: string;
+  name: string;
+  languages: Lang[];
+  sizeBytes: number;
+  installed: boolean;
+  licence: string;
+  licenceNote: string;
+}
+export interface NarrationStatus {
+  runtimeInstalled: boolean;
+  runtimeSizeBytes: number;
+  voices: NarrationVoice[];
+}
+export interface NarrationProgress {
+  id: string;
+  done: number;
+  total: number;
+}
+export function narrationStatus(): Promise<NarrationStatus> {
+  return invoke("narration_status");
+}
+export function narrationDownload(id: string): Promise<void> {
+  return invoke("narration_download", { id });
+}
+export function narrationRemove(id: string): Promise<void> {
+  return invoke("narration_remove", { id });
+}
+/** WAV bytes for `text` read by a downloaded voice. */
+export async function narrate(text: string, voiceId: string, lang: Lang): Promise<Uint8Array> {
+  const bytes = await invoke<number[]>("narrate", { text, voiceId, lang });
+  return Uint8Array.from(bytes);
+}
+export const onNarrationProgress = (cb: (p: NarrationProgress) => void) =>
+  on<NarrationProgress>("narration-progress", cb);

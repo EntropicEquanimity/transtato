@@ -159,7 +159,7 @@ export default function ChapterView({
     if (narration.speakingId !== null) return narration.stop();
     const sorted = [...selected].sort((a, b) => a - b);
     const from = sorted.length === 1 ? paragraphs.slice(sorted[0]) : sorted.length > 1 ? sorted.map((i) => paragraphs[i]).filter(Boolean) : paragraphs;
-    narration.play(from, sourceLang);
+    void narration.play(from, sourceLang);
     let seen = true;
     try {
       seen = await getSetting<boolean>("narrationIntroSeen", false);
@@ -190,6 +190,11 @@ export default function ChapterView({
           {narration.speakingId !== null ? "Stop reading" : "Read aloud"}
         </button>
       </div>
+      {narration.error && (
+        <p role="alert" className="max-w-[760px] mb-[6px] text-[13px] text-[var(--tt-ink)]">
+          {narration.error}
+        </p>
+      )}
       {(intro || narration.missingVoice) && (
         <NarrationIntro lang={sourceLang} missingVoice={narration.missingVoice} onClose={closeIntro} />
       )}
