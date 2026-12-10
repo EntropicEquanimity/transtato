@@ -76,7 +76,7 @@ The user picked option 1, with option 2 as the fallback if stability becomes a p
   - Each part gets its own chapter row with the same chapter number and its part number. Its English title starts empty, and the post title adds " (Part N)" (see batch 5); after that the translator handles parts by hand, changing a part number or the title as they like.
   - *My call:* a chapter short enough not to need splitting has no part at all, so its slug and title carry no part.
   - *My call:* re-grabbing a split chapter splits the new text the same way and carries drafts over paragraph by paragraph, flagging changed paragraphs as stale, the same as re-grabbing an unsplit chapter does today.
-- **Database.** One new migration: novel status and the WordPress fields, chapter part, the tabs table (batch 3), and anything else these batches need. Migrations stay additive so Go back's backup restore keeps working. *My call:* don't rebuild the chapters table. Add `part` as a nullable column, and replace the old uniqueness rule with a unique index on novel, number and `COALESCE(part, 0)`, so an older build can still open the database.
+- **Database.** One new migration: novel status and the WordPress fields, chapter part, the tabs table (batch 3), and anything else these batches need. Migrations stay additive so Go back's backup restore keeps working. *My call:* the chapters table's built-in "one row per novel and number" rule can't be removed in place, so migration 2 rebuilds that one table. It keeps every row and ID and adds `part`; uniqueness becomes a unique index on novel, number and `COALESCE(part, 0)`. An older build can still open the database, because it only gains a column.
 
 ### 3. Browser
 
