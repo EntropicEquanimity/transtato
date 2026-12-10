@@ -10,9 +10,11 @@ const field =
 function TitleRow({
   chapter,
   onChange,
+  pendingSave,
 }: {
   chapter: Chapter;
   onChange: (c: Chapter) => void;
+  pendingSave?: { current: Promise<void> | null };
 }) {
   const [titleEn, setTitleEn] = useState(chapter.titleEn);
   const [number, setNumber] = useState(String(chapter.number));
@@ -31,15 +33,20 @@ function TitleRow({
     setPart(chapter.part === null ? "" : String(chapter.part));
   }
 
-  async function save(patch: { titleEn?: string; number?: number; part?: number | null }) {
+  function save(patch: { titleEn?: string; number?: number; part?: number | null }) {
     setError(null);
-    try {
-      onChange(await updateChapterMeta(chapter.id, patch));
-    } catch (e) {
-      revert();
-      const msg = (e as { message?: string } | null)?.message;
-      setError(msg || "Couldn't save that change.");
-    }
+    const run = (async () => {
+      try {
+        onChange(await updateChapterMeta(chapter.id, patch));
+      } catch (e) {
+        revert();
+        const msg = (e as { message?: string } | null)?.message;
+        setError(msg || "Couldn't save that change.");
+      }
+    })();
+    // Others (like the new-post button) can wait for this save before reading the chapter.
+    if (pendingSave) pendingSave.current = run;
+    return run;
   }
 
   function saveTitle() {
@@ -119,6 +126,7 @@ function TitleRow({
 export default function ChapterView({
   chapter,
   onChapterChange,
+  pendingSave,
   paragraphs,
   selected,
   showDrafts,
@@ -127,6 +135,7 @@ export default function ChapterView({
 }: {
   chapter: Chapter;
   onChapterChange: (c: Chapter) => void;
+  pendingSave?: { current: Promise<void> | null };
   paragraphs: Paragraph[];
   selected: number[];
   showDrafts: boolean;
@@ -180,7 +189,7 @@ export default function ChapterView({
       data-testid="chapter-scroll"
       className="h-full overflow-y-auto px-[28px] py-[16px]"
     >
-      <TitleRow chapter={chapter} onChange={onChapterChange} />
+      <TitleRow chapter={chapter} onChange={onChapterChange} pendingSave={pendingSave} />
       <div className="max-w-[760px] flex justify-end mb-[6px]">
         <button
           type="button"

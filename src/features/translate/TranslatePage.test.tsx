@@ -18,6 +18,8 @@ vi.mock("@/lib/ipc", () => ({
   chapterAsText: vi.fn(),
   exportChapter: vi.fn(),
   pickFolder: vi.fn(),
+  listNovels: vi.fn(),
+  showView: vi.fn(),
 }));
 
 const chapter: Chapter = {
@@ -83,5 +85,29 @@ describe("TranslatePage whole chapter", () => {
     expect(ipc.translate).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["google_free"]));
+  });
+});
+
+describe("TranslatePage new post", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("post preview uses the just-edited title", async () => {
+    const para = { id: 1, chapterId: 7, rawVersion: 1, idx: 0, text: "src", draft: "A draft", staleDraft: false };
+    const edited = { ...chapter, titleEn: "Edited" };
+    let saved = false;
+    vi.mocked(ipc.getChapter).mockImplementation(async () => ({ chapter: saved ? edited : chapter, paragraphs: [para] }));
+    vi.mocked(ipc.updateChapterMeta).mockImplementation(
+      () => new Promise((res) => setTimeout(() => { saved = true; res(edited); }, 30))
+    );
+    vi.mocked(ipc.listNovels).mockResolvedValue([
+      { id: 1, titleSrc: "", titleEn: "N", sourceLang: "zh", site: "", bookUrlPrefix: null, updatedAt: "",
+        status: "inProgress", acronym: "nv", wpCategory: "c", wpTags: [], chapterType: "", chaptersTotal: 1, chaptersDone: 0 },
+    ]);
+    setup({}, "/translate/7");
+    const title = await screen.findByDisplayValue("Seven");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Edited");
+    await userEvent.click(await screen.findByRole("button", { name: "Create new post" }));
+    expect(await screen.findByDisplayValue("Chapter 7: Edited")).toBeInTheDocument();
   });
 });

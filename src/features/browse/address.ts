@@ -21,11 +21,15 @@ export function isSearchEngine(v: unknown): v is SearchEngine {
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const LOCAL = /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]\S*)?$/i;
 
+const ABOUT = /^about:\S*$/i;
+const HOST = /^([\p{L}\p{N}]([\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(:\d+)?([/?#]\S*)?$/iu;
+
 /** Turns what was typed in the address bar into a web address, or a search for it. */
 export function resolveAddress(input: string, engine: SearchEngine): string {
   const text = input.trim();
   if (HAS_SCHEME.test(text)) return text;
+  if (ABOUT.test(text)) return text;
   if (LOCAL.test(text)) return `http://${text}`;
-  if (!/\s/.test(text) && text.includes(".")) return `https://${text}`;
+  if (HOST.test(text)) return `https://${text}`;
   return SEARCH_URL[engine] + encodeURIComponent(text);
 }

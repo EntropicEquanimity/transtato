@@ -23,10 +23,55 @@ export function splitDraft(text: string): string[] {
     .filter((p) => p.length > 0);
 }
 
-/** Existing drafts joined by blank lines; a paragraph with no draft gives an empty block. */
+const MARKER = /^── ¶ (\d+) ──$/;
+const marker = (i: number) => `── ¶ ${i} ──`;
+
+/**
+ * Existing drafts, one block per paragraph under a visible marker line, so a draft that itself
+ * holds blank lines still maps back. One paragraph gets its plain draft, with no marker.
+ */
 export function prefillDraft(selected: Paragraph[]): string {
   if (!selected.some((p) => !!p.draft)) return "";
-  return selected.map((p) => p.draft ?? "").join("\n\n");
+  if (selected.length === 1) return selected[0].draft ?? "";
+  return selected.map((p, i) => `${marker(i + 1)}\n${p.draft ?? ""}`).join("\n\n");
+}
+
+export type DraftPlan =
+  /** One entry per selected paragraph; null means leave that paragraph alone. */
+  | { kind: "assign"; texts: (string | null)[] }
+  /** The block count does not fit the selection: ask before using the first paragraph. */
+  | { kind: "ask"; blocks: number; all: string };
+
+export function planDraft(text: string, n: number): DraftPlan {
+  const norm = text.replace(/\r\n?/g, "\n");
+  const lines = norm.split("\n");
+  const hits = lines.flatMap((l, i) => {
+    const m = MARKER.exec(l.trim());
+    return m ? [{ line: i, num: Number(m[1]) }] : [];
+  });
+  const stripped = lines.filter((l) => !MARKER.test(l.trim())).join("\n");
+  if (hits.length > 0 && n > 1) {
+    const nums = hits.map((h) => h.num);
+    const valid =
+      new Set(nums).size === nums.length &&
+      nums.every((k) => k >= 1 && k <= n) &&
+      lines.slice(0, hits[0].line).join("\n").trim() === "";
+    if (valid) {
+      const texts: (string | null)[] = Array(n).fill(null);
+      hits.forEach((h, k) => {
+        const end = k + 1 < hits.length ? hits[k + 1].line : lines.length;
+        const block = lines.slice(h.line + 1, end).join("\n").trim();
+        texts[h.num - 1] = block === "" ? null : block;
+      });
+      return { kind: "assign", texts };
+    }
+    return { kind: "ask", blocks: Math.max(1, splitDraft(stripped).length), all: stripped.trim() };
+  }
+  const body = stripped.trim();
+  if (n <= 1) return { kind: "assign", texts: [body === "" ? null : body] };
+  const parts = splitDraft(body);
+  if (parts.length === n) return { kind: "assign", texts: parts };
+  return { kind: "ask", blocks: parts.length, all: body };
 }
 
 export default function TranslatePanel({
@@ -52,6 +97,7 @@ export default function TranslatePanel({
   const [usedEngine, setUsedEngine] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [ask, setAsk] = useState<{ blocks: number; all: string } | null>(null);
   const { results, request, startError } = useTranslation();
 
   useEffect(() => {
@@ -155,29 +201,35 @@ export default function TranslatePanel({
     withText.forEach((v, i) => segmentsFor.set(v.engine.id, segs[i]));
   }
 
-  async function insert() {
-    const parts = splitDraft(draft);
-    if (parts.length === 0 || selected.length === 0) return;
-    const texts = parts.length === selected.length ? parts : [draft.trim()];
+  async function save(items: { paragraphId: number; text: string }[]) {
+    if (items.length === 0) return;
     setSaving(true);
     setSaveError(null);
     try {
-      await saveDrafts(
-        texts.map((text, i) => ({
-          paragraphId: selected[i].id,
-          text,
-          sourceEngine: usedEngine,
-        }))
-      );
+      await saveDrafts(items.map((it) => ({ ...it, sourceEngine: usedEngine })));
       if (chapter.status === "raw") await setChapterStatus(chapter.id, "drafted");
       prefilled.current = draft;
       setSelectionMoved(false);
+      setAsk(null);
       onInserted();
     } catch {
       setSaveError("Couldn't save your draft. Please try again.");
     } finally {
       setSaving(false);
     }
+  }
+
+  async function insert() {
+    if (selected.length === 0) return;
+    const plan = planDraft(draft, selected.length);
+    if (plan.kind === "ask") {
+      if (plan.all === "") return;
+      setAsk({ blocks: plan.blocks, all: plan.all });
+      return;
+    }
+    await save(
+      plan.texts.flatMap((text, i) => (text === null ? [] : [{ paragraphId: selected[i].id, text }]))
+    );
   }
 
   const label =
@@ -247,7 +299,10 @@ export default function TranslatePanel({
         id="panel-draft"
         value={draft}
         ref={box}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setAsk(null);
+        }}
         onKeyDown={(e) => {
           const kind = shortcutKind(e);
           if (!kind) return;
@@ -271,8 +326,34 @@ export default function TranslatePanel({
         </p>
       )}
       <span className="text-[12px] text-[var(--tt-muted)]">
-        Leave a blank line between paragraphs to put each one under its own source paragraph.
+        Keep the ¶ lines, or leave a blank line between paragraphs, to put each one under its own
+        source paragraph.
       </span>
+      {ask && (
+        <div role="alert" className="flex flex-col gap-[8px] text-[13px] text-[var(--tt-ink)]">
+          <p>
+            This text has {ask.blocks} blocks for {selected.length} paragraphs. Put it all in the
+            first paragraph?
+          </p>
+          <div className="flex gap-[8px]">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void save([{ paragraphId: selected[0].id, text: ask.all }])}
+              className="px-[10px] py-[4px] rounded-[6px] border border-[var(--tt-border)] text-[12px]"
+            >
+              Put it all in the first paragraph
+            </button>
+            <button
+              type="button"
+              onClick={() => setAsk(null)}
+              className="px-[10px] py-[4px] rounded-[6px] border border-[var(--tt-border)] text-[12px]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {saveError && (
         <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
           {saveError}

@@ -18,5 +18,18 @@ describe("resolveAddress", () => {
     expect(r("a b", "google")).toBe("https://www.google.com/search?q=a%20b");
     expect(r("a b", "bing")).toBe("https://www.bing.com/search?q=a%20b");
   });
+  it("passes about:blank through unchanged", () => {
+    expect(r("about:blank")).toBe("about:blank");
+    expect(r("about:srcdoc")).toBe("about:srcdoc");
+  });
+  it("searches for dotted text that is not a host", () => {
+    expect(r("e.g.")).toBe("https://duckduckgo.com/?q=e.g.");
+    expect(r("v1.2")).toBe("https://duckduckgo.com/?q=v1.2");
+    expect(r("a.b-")).toBe("https://duckduckgo.com/?q=a.b-");
+  });
+  it("still treats real hosts as addresses", () => {
+    expect(r("sub.example.co.uk/path?x=1")).toBe("https://sub.example.co.uk/path?x=1");
+    expect(r("my-site.org")).toBe("https://my-site.org");
+  });
   it("trims the input", () => expect(r("  example.com  ")).toBe("https://example.com"));
 });

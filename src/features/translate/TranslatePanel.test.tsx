@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import * as ipc from "@/lib/ipc";
@@ -112,7 +112,7 @@ describe("TranslatePanel", () => {
     expect(ipc.setChapterStatus).toHaveBeenCalledWith(1, "drafted");
   });
 
-  it("puts everything in the first paragraph when the counts differ, and Use fills the box", async () => {
+  it("asks, then puts everything in the first paragraph when the counts differ; Use fills the box", async () => {
     setup([para(1), para(2)]);
     await screen.findByText("Google Translate");
     act(() => {
@@ -124,6 +124,7 @@ describe("TranslatePanel", () => {
     expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("One\n\nTwo");
     await userEvent.type(screen.getByLabelText("YOUR DRAFT"), "{Enter}{Enter}Three");
     await userEvent.click(screen.getByRole("button", { name: "Insert into chapter" }));
+    await userEvent.click(screen.getByRole("button", { name: "Put it all in the first paragraph" }));
     await vi.waitFor(() => expect(ipc.saveDrafts).toHaveBeenCalled());
     expect(ipc.saveDrafts).toHaveBeenCalledWith([
       { paragraphId: 1, text: "One\n\nTwo\n\nThree", sourceEngine: "google_free" },
@@ -159,7 +160,7 @@ describe("TranslatePanel", () => {
   it("selected paragraphs with drafts fill the draft box", async () => {
     setup([{ ...para(1), draft: "A" }, { ...para(2), draft: "B" }]);
     await screen.findByText("Google Translate");
-    expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("A\n\nB");
+    expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("── ¶ 1 ──\nA\n\n── ¶ 2 ──\nB");
   });
 
   it("toolbar bold wraps the selection and Ctrl+B works", async () => {
@@ -209,14 +210,86 @@ describe("TranslatePanel draft box and selection changes", () => {
 });
 
 describe("prefillDraft", () => {
-  it("prefillDraft joins existing drafts", () => {
-    expect(prefillDraft([{ ...para(1), draft: "A" }, { ...para(2), draft: "B" }])).toBe("A\n\nB");
+  it("prefillDraft puts each draft under a marker", () => {
+    expect(prefillDraft([{ ...para(1), draft: "A" }, { ...para(2), draft: "B" }])).toBe(
+      "── ¶ 1 ──\nA\n\n── ¶ 2 ──\nB"
+    );
   });
   it("prefillDraft empty when none", () => {
     expect(prefillDraft([para(1), para(2)])).toBe("");
   });
   it("prefillDraft keeps positions for partial drafts", () => {
-    expect(prefillDraft([para(1), { ...para(2), draft: "B" }])).toBe("\n\nB");
-    expect(prefillDraft([{ ...para(1), draft: "A" }, para(2), { ...para(3), draft: "C" }])).toBe("A\n\n\n\nC");
+    expect(prefillDraft([para(1), { ...para(2), draft: "B" }])).toBe("── ¶ 1 ──\n\n\n── ¶ 2 ──\nB");
+  });
+  it("prefillDraft gives one paragraph its plain draft", () => {
+    expect(prefillDraft([{ ...para(1), draft: "A" }])).toBe("A");
+  });
+});
+
+describe("TranslatePanel insert round trip", () => {
+  const insertBtn = () => screen.getByRole("button", { name: "Insert into chapter" });
+  const boxEl = () => screen.getByLabelText("YOUR DRAFT") as HTMLTextAreaElement;
+  function typeRaw(text: string) {
+    fireEvent.change(boxEl(), { target: { value: text } });
+  }
+
+  it("insert with a gap keeps positions", async () => {
+    setup([{ ...para(1), draft: "A" }, para(2), { ...para(3), draft: "C" }]);
+    await screen.findByText("Google Translate");
+    typeRaw(boxEl().value.replace("A", "A2").replace("C", "C2"));
+    await userEvent.click(insertBtn());
+    await vi.waitFor(() => expect(ipc.saveDrafts).toHaveBeenCalled());
+    expect(ipc.saveDrafts).toHaveBeenCalledWith([
+      { paragraphId: 1, text: "A2", sourceEngine: null },
+      { paragraphId: 3, text: "C2", sourceEngine: null },
+    ]);
+  });
+
+  it("an empty block never clears an existing draft", async () => {
+    setup([{ ...para(1), draft: "A" }, { ...para(2), draft: "B" }]);
+    await screen.findByText("Google Translate");
+    typeRaw("── ¶ 1 ──\n\n\n── ¶ 2 ──\nB2");
+    await userEvent.click(insertBtn());
+    await vi.waitFor(() => expect(ipc.saveDrafts).toHaveBeenCalled());
+    expect(ipc.saveDrafts).toHaveBeenCalledWith([{ paragraphId: 2, text: "B2", sourceEngine: null }]);
+  });
+
+  it("draft containing separator round trips", async () => {
+    const a = "First\n\n---\n\nStill first";
+    setup([{ ...para(1), draft: a }, { ...para(2), draft: "B" }]);
+    await screen.findByText("Google Translate");
+    await userEvent.click(insertBtn());
+    await vi.waitFor(() => expect(ipc.saveDrafts).toHaveBeenCalled());
+    expect(ipc.saveDrafts).toHaveBeenCalledWith([
+      { paragraphId: 1, text: a, sourceEngine: null },
+      { paragraphId: 2, text: "B", sourceEngine: null },
+    ]);
+  });
+
+  it("mismatched block count asks before using first paragraph", async () => {
+    setup([para(1), para(2)]);
+    await screen.findByText("Google Translate");
+    typeRaw("One\n\nTwo\n\nThree");
+    await userEvent.click(insertBtn());
+    expect(ipc.saveDrafts).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/This text has 3 blocks for 2 paragraphs\. Put it all in the first paragraph\?/)
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(ipc.saveDrafts).not.toHaveBeenCalled();
+    await userEvent.click(insertBtn());
+    await userEvent.click(screen.getByRole("button", { name: "Put it all in the first paragraph" }));
+    await vi.waitFor(() => expect(ipc.saveDrafts).toHaveBeenCalled());
+    expect(ipc.saveDrafts).toHaveBeenCalledWith([
+      { paragraphId: 1, text: "One\n\nTwo\n\nThree", sourceEngine: null },
+    ]);
+  });
+
+  it("markers are not saved", async () => {
+    setup([{ ...para(1), draft: "A" }, { ...para(2), draft: "B" }]);
+    await screen.findByText("Google Translate");
+    await userEvent.click(insertBtn());
+    await vi.waitFor(() => expect(ipc.saveDrafts).toHaveBeenCalled());
+    for (const it of vi.mocked(ipc.saveDrafts).mock.calls[0][0]) expect(it.text).not.toMatch(/¶/);
   });
 });

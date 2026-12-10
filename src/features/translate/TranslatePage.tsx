@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   chapterAsText,
@@ -42,6 +42,7 @@ export default function TranslatePage() {
   const [postPlan, setPostPlan] = useState<PostPlan | null>(null);
   const [resolving, setResolving] = useState(id === null);
   const navigate = useNavigate();
+  const pendingSave = useRef<Promise<void> | null>(null);
   const novelId = detail?.chapter.novelId;
 
   // The novel's language picks the narration voice.
@@ -173,9 +174,13 @@ export default function TranslatePage() {
   async function openPostPreview() {
     setNotice(null);
     try {
-      const novel = (await listNovels()).find((n) => n.id === chapter.novelId);
+      // A title edit may still be saving (it saves when the field loses focus): wait, then read fresh.
+      await pendingSave.current;
+      const fresh = await getChapter(chapter.id);
+      setDetail(fresh);
+      const novel = (await listNovels()).find((n) => n.id === fresh.chapter.novelId);
       if (!novel) throw new Error("novel missing");
-      setPostPlan(buildPostPlan(novel, chapter, paragraphs));
+      setPostPlan(buildPostPlan(novel, fresh.chapter, fresh.paragraphs));
     } catch {
       setNotice("Couldn't load this novel's details for the post.");
     }
@@ -265,6 +270,7 @@ export default function TranslatePage() {
         <div data-tour="chapter-text" className="flex-1 min-h-0">
           <ChapterView
             chapter={chapter}
+            pendingSave={pendingSave}
             onChapterChange={(c: Chapter) => setDetail((d) => (d ? { ...d, chapter: c } : d))}
             paragraphs={paragraphs}
             selected={selected}
