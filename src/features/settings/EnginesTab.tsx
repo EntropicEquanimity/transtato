@@ -105,6 +105,7 @@ function Row({
       <button
         type="button"
         onClick={onSetup}
+        data-tour="engine-setup"
         aria-label={`${configured ? "Manage" : "Set up"} ${engine.name}`}
         className="px-[10px] py-[5px] rounded-[8px] border border-[var(--tt-border)] text-[12px]"
       >
@@ -208,7 +209,7 @@ export default function EnginesTab() {
         <p className="text-[13px] text-[var(--tt-muted)] mb-[10px]">
           Start with 1. Show more to compare wording side by side; you can also change this in the translation panel.
         </p>
-        <div role="group" aria-label="Engines shown at once" className="flex gap-[8px]">
+        <div role="group" aria-label="Engines shown at once" data-tour="engines-shown" className="flex gap-[8px]">
           {[1, 2, 3, 4].map((n) => (
             <button
               key={n}
@@ -239,7 +240,7 @@ export default function EnginesTab() {
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={engines.map((e) => e.id)} strategy={verticalListSortingStrategy}>
-          <ul className="flex flex-col gap-[8px]">
+          <ul data-tour="engine-list" className="flex flex-col gap-[8px]">
             {engines.map((e, i) => (
               <li key={e.id} className="flex flex-col">
                 <Row

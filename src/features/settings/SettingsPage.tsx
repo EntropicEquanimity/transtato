@@ -31,6 +31,7 @@ export default function SettingsPage() {
             key={t.slug}
             to={`/settings/${t.slug}`}
             role="tab"
+            data-tour={`settings-tab-${t.slug}`}
             aria-selected={t.slug === tab}
             className={({ isActive }) =>
               `px-[14px] py-[10px] -mb-px text-[14px] no-underline border-b-2 ${

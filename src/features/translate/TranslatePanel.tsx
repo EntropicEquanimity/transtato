@@ -134,6 +134,7 @@ export default function TranslatePanel({
   return (
     <aside
       aria-labelledby="panel-h"
+      data-tour="translate-panel"
       className="w-[420px] max-w-[40vw] min-w-[300px] h-full overflow-y-auto shrink-0 box-border bg-[var(--tt-nav)] border-l border-[var(--tt-border)] p-[20px] flex flex-col gap-[16px]"
     >
       {needsNotice && !noticeOk && <GoogleNotice onContinue={() => setNoticeOk(true)} />}
@@ -160,6 +161,7 @@ export default function TranslatePanel({
         <div
           role="group"
           aria-label="Engines shown at once"
+          data-tour="panel-engines-shown"
           className="flex border border-[var(--tt-border)] rounded-[8px] overflow-hidden"
         >
           {[1, 2, 3, 4].map((c) => (
@@ -190,7 +192,7 @@ export default function TranslatePanel({
         </p>
       )}
 
-      <div className="flex flex-col gap-[10px]">
+      <div data-tour="engine-cards" className="flex flex-col gap-[10px]">
         {view.map((v) => (
           <EngineCard
             key={v.engine.id}

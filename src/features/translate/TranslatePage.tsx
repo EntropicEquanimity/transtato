@@ -157,7 +157,7 @@ export default function TranslatePage() {
           <button type="button" className={outline} onClick={copyDraft}>
             Copy draft
           </button>
-          <button type="button" className={outline} onClick={doExport}>
+          <button type="button" data-tour="export-button" className={outline} onClick={doExport}>
             Export
           </button>
         </header>
@@ -175,6 +175,7 @@ export default function TranslatePage() {
           </button>
           <button
             type="button"
+            data-tour="translate-selection"
             disabled={selected.length === 0}
             onClick={() => {
               setPanelRun((r) => r + 1);
@@ -185,7 +186,7 @@ export default function TranslatePage() {
             Translate selection
           </button>
         </div>
-        <div className="flex-1 min-h-0">
+        <div data-tour="chapter-text" className="flex-1 min-h-0">
           <ChapterView
             paragraphs={paragraphs}
             selected={selected}

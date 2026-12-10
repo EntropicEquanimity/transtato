@@ -48,7 +48,7 @@ export default function ExportTab() {
   return (
     <div className="max-w-[760px] flex flex-col gap-[18px]">
       <p className="text-[13px] text-[var(--tt-muted)]">How chapters are saved when you press Export.</p>
-      <div className="grid grid-cols-2 gap-[12px]">
+      <div data-tour="export-modes" className="grid grid-cols-2 gap-[12px]">
         {modes.map((m) => (
           <button
             key={m.id}
@@ -72,7 +72,7 @@ export default function ExportTab() {
       </div>
       <div>
         <div className="text-[13px] font-medium mb-[8px]">File type</div>
-        <div role="group" aria-label="File type" className="flex gap-[8px]">
+        <div role="group" aria-label="File type" data-tour="export-format" className="flex gap-[8px]">
           {formats.map((f) => (
             <button
               key={f.id}
