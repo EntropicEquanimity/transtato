@@ -1,20 +1,42 @@
 function fillPatreon(title, bodyHtml) {
   var deadline = Date.now() + 15000;
 
+  if (!/<[a-z][\s\S]*>/i.test(bodyHtml)) {
+    bodyHtml = bodyHtml.split(/\n+/).filter(function (l) { return l.trim(); })
+      .map(function (l) { var d = document.createElement('p'); d.textContent = l; return d.outerHTML; }).join('');
+  }
+  function hint(el) {
+    return ((el.getAttribute('placeholder') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' +
+      (el.getAttribute('data-placeholder') || '') + ' ' + (el.getAttribute('name') || '')).toLowerCase();
+  }
   function findTitle() {
-    var els = document.querySelectorAll('input, textarea');
+    var els = document.querySelectorAll('input, textarea, [contenteditable="true"], [data-placeholder]');
     for (var i = 0; i < els.length; i++) {
-      var hay = ((els[i].getAttribute('placeholder') || '') + ' ' + (els[i].getAttribute('aria-label') || '')).toLowerCase();
-      if (hay.indexOf('title') !== -1) return els[i];
+      if (hint(els[i]).indexOf('title') !== -1) {
+        var el = els[i];
+        if (!el.isContentEditable && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') {
+          el = el.closest('[contenteditable="true"]') || el.querySelector('[contenteditable="true"]') || el;
+        }
+        return el;
+      }
     }
     return null;
   }
-  function findEditor() {
-    return document.querySelector('[contenteditable="true"][role="textbox"]') ||
-      document.querySelector('.ProseMirror[contenteditable="true"]') ||
-      document.querySelector('[contenteditable="true"]');
+  function findEditor(titleEl) {
+    var all = document.querySelectorAll('[contenteditable="true"]');
+    for (var i = 0; i < all.length; i++) {
+      if (titleEl && (all[i] === titleEl || all[i].contains(titleEl) || titleEl.contains(all[i]))) continue;
+      return all[i];
+    }
+    return null;
   }
   function setTitle(el) {
+    if (el.isContentEditable) {
+      el.focus();
+      document.execCommand('selectAll', false);
+      document.execCommand('insertText', false, title);
+      return;
+    }
     var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
     el.focus();
@@ -43,7 +65,7 @@ function fillPatreon(title, bodyHtml) {
   }
   function tick() {
     var t = findTitle();
-    var e = findEditor();
+    var e = findEditor(t);
     if (t && e) {
       setTitle(t);
       insertBody(e);

@@ -37,7 +37,7 @@ pub fn pua_ratio(text: &str) -> f64 {
 #[tauri::command]
 pub async fn grab(app: AppHandle) -> Result<(), String> {
     let win = app
-        .get_webview_window(BROWSER_LABEL)
+        .get_webview(BROWSER_LABEL)
         .ok_or_else(|| "Open the browser first".to_string())?;
     let script = format!("{READABILITY_JS}\n;\n{EXTRACT_JS}");
     win.eval(script).map_err(|e| e.to_string())

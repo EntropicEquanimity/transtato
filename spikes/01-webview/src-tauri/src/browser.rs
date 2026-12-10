@@ -133,17 +133,25 @@ pub async fn ensure_browser(app: &AppHandle, url: &str) -> Result<(), String> {
         .data_directory(browser_profile_dir(app))
         .on_navigation(move |u| {
             let keep = crate::grab::handle_grab_navigation(&nav_app, u);
+            eprintln!("[transtato] navigate {} keep={keep}", u.as_str().chars().take(200).collect::<String>());
             if keep {
                 let _ = nav_app.emit_to("main", "browser-url", u.as_str());
             }
             keep
         })
         .on_new_window(move |url, features| {
-            if !is_signin_popup(&url, features.size().is_some()) {
-                // Ordinary target=_blank link: stay in the single browser view.
-                if let Some(v) = popup_app.get_webview(BROWSER_LABEL) {
-                    let _ = v.navigate(url);
-                }
+            let signin = is_signin_popup(&url, features.size().is_some());
+            eprintln!("[transtato] new-window {url} signin={signin}");
+            if !signin {
+                // Ordinary target=_blank link: stay in the single browser view. Navigate after
+                // the NewWindowRequested handler has returned, not from inside it.
+                let app3 = popup_app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                    if let Some(v) = app3.get_webview(BROWSER_LABEL) {
+                        let _ = v.navigate(url);
+                    }
+                });
                 return NewWindowResponse::Deny;
             }
             // OAuth sign-in needs window.opener, so allow a real popup window that
