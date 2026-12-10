@@ -73,7 +73,8 @@ export async function quickTranslate(opts: {
       }
       if (drafts.length) {
         try {
-          await opts.saveDrafts(drafts);
+          // Only fill empty paragraphs: the user may have typed one while this ran.
+          await opts.saveDrafts(drafts, true);
           done += drafts.length;
         } catch {
           failed += drafts.length;

@@ -114,9 +114,21 @@ describe("useNarration with a downloaded voice", () => {
     URL.createObjectURL = vi.fn(() => "blob:fake");
     URL.revokeObjectURL = vi.fn();
     vi.mocked(ipc.narrate).mockReset();
-    vi.mocked(ipc.narrate).mockResolvedValue(new Uint8Array([1, 2, 3]));
+    vi.mocked(ipc.narrate).mockResolvedValue("AQID");
   });
   afterEach(() => localStorage.clear());
+
+  it("decodes the base64 audio into a WAV blob", async () => {
+    const made: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob | MediaSource) => {
+      made.push(b as Blob);
+      return "blob:x";
+    });
+    const { result } = renderHook(() => useNarration());
+    await act(async () => { await result.current.play([para(1, "one")], "zh"); });
+    expect(made[0].size).toBe(3);
+    expect(made[0].type).toBe("audio/wav");
+  });
 
   it("narrates each paragraph, prefetching the next, and never uses Windows speech", async () => {
     const { result } = renderHook(() => useNarration());

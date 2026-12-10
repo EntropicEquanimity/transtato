@@ -224,6 +224,7 @@ mod tests {
         library::save_drafts(
             conn,
             &[DraftInput { paragraph_id: d.paragraphs[0].id, text: "A".into(), source_engine: None }],
+            false,
         )
         .unwrap();
         for (engine, texts) in [("google_free", ["GA", "GB"]), ("deepl", ["DA", "DB"])] {

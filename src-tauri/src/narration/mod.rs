@@ -5,9 +5,11 @@ pub mod catalogue;
 pub mod install;
 pub mod synth;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
+use base64::Engine;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -39,6 +41,36 @@ struct Progress {
     id: String,
     done: u64,
     total: u64,
+}
+
+/// Downloads in progress (voice ids, and "runtime"): a second one of the same is refused.
+static DOWNLOADING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Holds the claim on some download keys until dropped.
+struct DownloadClaim(Vec<String>);
+
+impl DownloadClaim {
+    fn take(keys: &[&str]) -> AppResult<Self> {
+        let mut g = DOWNLOADING.lock().unwrap();
+        let set = g.get_or_insert_with(HashSet::new);
+        if keys.iter().any(|k| set.contains(*k)) {
+            return Err(AppError::Invalid(
+                "That voice (or the narration runtime) is already downloading. Wait for it to finish.".into(),
+            ));
+        }
+        set.extend(keys.iter().map(|k| k.to_string()));
+        Ok(DownloadClaim(keys.iter().map(|k| k.to_string()).collect()))
+    }
+}
+
+impl Drop for DownloadClaim {
+    fn drop(&mut self) {
+        if let Some(set) = DOWNLOADING.lock().unwrap().as_mut() {
+            for k in &self.0 {
+                set.remove(k);
+            }
+        }
+    }
 }
 
 fn data_dir(app: &AppHandle) -> AppResult<PathBuf> {
@@ -84,6 +116,8 @@ pub async fn narration_download(app: AppHandle, id: String) -> Result<(), AppErr
     let base = data_dir(&app)?;
     let client = install::client();
     let need_runtime = runtime_exe(&base).is_none();
+    let keys: Vec<&str> = if need_runtime { vec![v.id, "runtime"] } else { vec![v.id] };
+    let _claim = DownloadClaim::take(&keys)?;
     let total = v.archive.size_bytes + if need_runtime { RUNTIME.size_bytes } else { 0 };
     let emit = |done: u64| {
         let _ = app.emit("narration-progress", Progress { id: id.clone(), done, total });
@@ -131,11 +165,12 @@ pub fn prepare_text(text: &str, lang: &str, voice: &VoiceDef) -> String {
     text.to_string()
 }
 
-/// Reads `text` aloud with a downloaded voice and returns the WAV bytes.
+/// Reads `text` aloud with a downloaded voice and returns the WAV bytes, base64 encoded
+/// (a byte array would cross the IPC bridge as a huge JSON number list).
 /// `lang` is the novel's app language (`zh`, `zhHant`, `ja`, `ko`); it picks the Supertonic
 /// language and turns on Traditional to Simplified conversion for the Mandarin voice.
 #[tauri::command]
-pub async fn narrate(app: AppHandle, text: String, voice_id: String, lang: Option<String>) -> Result<Vec<u8>, AppError> {
+pub async fn narrate(app: AppHandle, text: String, voice_id: String, lang: Option<String>) -> Result<String, AppError> {
     let v = def(&voice_id)?;
     let base = data_dir(&app)?;
     let dir = install::voice_dir(&base, v.id);
@@ -145,14 +180,25 @@ pub async fn narrate(app: AppHandle, text: String, voice_id: String, lang: Optio
     let lang = lang.unwrap_or_else(|| v.languages[0].to_string());
     let text = prepare_text(&text, &lang, v);
     let tmp = install::narration_dir(&base).join("tmp-out");
-    tokio::task::spawn_blocking(move || synth::synthesize(&exe, v, &dir, &lang, &text, &tmp))
+    let wav = tokio::task::spawn_blocking(move || synth::synthesize(&exe, v, &dir, &lang, &text, &tmp))
         .await
-        .map_err(|e| AppError::Io(e.to_string()))?
+        .map_err(|e| AppError::Io(e.to_string()))??;
+    Ok(base64::engine::general_purpose::STANDARD.encode(wav))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn second_download_of_same_key_is_refused() {
+        let a = DownloadClaim::take(&["test-voice-x", "test-runtime-x"]).unwrap();
+        assert!(DownloadClaim::take(&["test-voice-x"]).is_err());
+        assert!(DownloadClaim::take(&["other-voice-x", "test-runtime-x"]).is_err());
+        assert!(DownloadClaim::take(&["other-voice-x"]).is_ok());
+        drop(a);
+        assert!(DownloadClaim::take(&["test-voice-x"]).is_ok());
+    }
 
     #[test]
     fn status_reflects_folders() {

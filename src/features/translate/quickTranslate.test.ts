@@ -24,7 +24,7 @@ function harness(opts: { failIds?: number[]; onTranslateCall?: (ids: number[]) =
     cb = f;
     return () => {};
   });
-  const saveDrafts = vi.fn(async (d: DraftInput[]) => {
+  const saveDrafts = vi.fn(async (d: DraftInput[], _onlyEmpty?: boolean) => {
     saved.push(d);
   });
   return { translate, onTranslation, saveDrafts, calls, saved };
@@ -48,6 +48,12 @@ describe("quickTranslate", () => {
     expect(h.calls).toEqual([[2, 4]]);
     expect(h.saved.flat().map((d) => d.paragraphId)).toEqual([2, 4]);
     expect(r).toEqual({ done: 2, failed: 0 });
+  });
+
+  it("saves with onlyEmpty so drafts typed during the run survive", async () => {
+    const h = harness();
+    await run(h, [para(1)]);
+    expect(h.saveDrafts).toHaveBeenCalledWith(expect.any(Array), true);
   });
 
   it("saves each result with the engine as its source", async () => {

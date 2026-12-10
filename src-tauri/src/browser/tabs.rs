@@ -131,9 +131,12 @@ pub fn snapshot(app: &AppHandle) -> Vec<TabInfo> {
 }
 
 fn persist(app: &AppHandle) {
-    let tabs = with_inner(app, |i| i.tabs.clone());
     if let Some(db) = app.try_state::<Db>() {
-        if let Err(e) = db.with(|c| save_tabs(c, &tabs)) {
+        // Snapshot inside the db lock, so two concurrent saves can't land out of order.
+        if let Err(e) = db.with(|c| {
+            let tabs = with_inner(app, |i| i.tabs.clone());
+            save_tabs(c, &tabs)
+        }) {
             eprintln!("[transtato] couldn't save tabs: {e}");
         }
     }
@@ -438,6 +441,7 @@ pub async fn tab_close(app: AppHandle, id: i64) -> Result<Vec<TabInfo>, AppError
     if let Some(v) = app.get_webview(&tab_label(id)) {
         let _ = v.close();
     }
+    crate::wordpress::tab_closed(&app, &tab_label(id));
     persist(&app);
     if was_active {
         show_active(&app)?;
@@ -515,6 +519,7 @@ pub fn close_all_webviews(app: &AppHandle) {
         if let Some(v) = app.get_webview(&tab_label(id)) {
             let _ = v.close();
         }
+        crate::wordpress::tab_closed(app, &tab_label(id));
     }
     emit_tabs(app);
 }

@@ -126,9 +126,38 @@ pub fn save_grab_to(conn: &mut Connection, novel_id: i64, r: &GrabResult) -> App
         .ok_or_else(|| AppError::Invalid("Nothing to save.".into()))
 }
 
+/// The grab that is waiting for its page: who runs it and where it was asked.
+struct PendingGrab {
+    tx: oneshot::Sender<GrabResult>,
+    /// The tab webview's label.
+    label: String,
+}
+
+/// Whether a grab result may be accepted: it must come from the tab that was asked, and the
+/// page's reported address must be on the same host as that tab's current address.
+pub fn check_report(
+    asked_label: &str,
+    from_label: &str,
+    tab_url: &str,
+    reported_url: &str,
+) -> Result<(), &'static str> {
+    if asked_label != from_label {
+        return Err("Not the tab being grabbed");
+    }
+    let host = |u: &str| {
+        url::Url::parse(u)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+    };
+    match (host(tab_url), host(reported_url)) {
+        (Some(a), Some(b)) if a == b => Ok(()),
+        _ => Err("The page address doesn't match the tab"),
+    }
+}
+
 #[derive(Default)]
 pub struct GrabState {
-    pending: Mutex<Option<oneshot::Sender<GrabResult>>>,
+    pending: Mutex<Option<PendingGrab>>,
     busy: AtomicBool,
     stop: AtomicBool,
 }
@@ -167,7 +196,8 @@ async fn extract_page(app: &AppHandle) -> Result<GrabResult, String> {
     let view = active_webview(app).ok_or("Open a chapter page first.")?;
     let url = view.url().map_err(|e| e.to_string())?;
     let (tx, rx) = oneshot::channel();
-    *app.state::<GrabState>().pending.lock().unwrap() = Some(tx);
+    *app.state::<GrabState>().pending.lock().unwrap() =
+        Some(PendingGrab { tx, label: view.label().to_string() });
     if let Err(e) = view.eval(build_script(url.as_str())) {
         app.state::<GrabState>().pending.lock().unwrap().take();
         return Err(e.to_string());
@@ -204,9 +234,15 @@ pub fn grab_result(
     if !is_tab_label(webview.label()) {
         return Err(AppError::Invalid("Not allowed here".into()));
     }
-    // Ignore pages that report without being asked.
-    if let Some(tx) = state.pending.lock().unwrap().take() {
-        let _ = tx.send(result);
+    // Ignore pages that report without being asked; refuse any tab but the one grabbed.
+    let tab_url = webview.url().map(|u| u.to_string()).unwrap_or_default();
+    let mut pending = state.pending.lock().unwrap();
+    if let Some(p) = pending.as_ref() {
+        check_report(&p.label, webview.label(), &tab_url, &result.url)
+            .map_err(|m| AppError::Invalid(m.into()))?;
+        if let Some(p) = pending.take() {
+            let _ = p.tx.send(result);
+        }
     }
     Ok(())
 }
@@ -413,6 +449,16 @@ mod tests {
     #[test]
     fn match_novel_ignores_empty_prefix() {
         assert_eq!(match_novel("https://a.test/x", &[novel(1, Some(""))]), None);
+    }
+
+    #[test]
+    fn check_report_binds_to_tab_and_host() {
+        let ok = |a: &str, f: &str, t: &str, r: &str| check_report(a, f, t, r).is_ok();
+        assert!(ok("browser-1", "browser-1", "https://a.test/x", "https://A.test/y"));
+        assert!(!ok("browser-1", "browser-2", "https://a.test/x", "https://a.test/x"));
+        assert!(!ok("browser-1", "browser-1", "https://a.test/x", "https://evil.test/x"));
+        assert!(!ok("browser-1", "browser-1", "https://a.test/x", "not a url"));
+        assert!(!ok("browser-1", "browser-1", "", "https://a.test/x"));
     }
 
     #[test]

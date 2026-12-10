@@ -164,8 +164,9 @@ export function updateChapterMeta(
 ): Promise<Chapter> {
   return invoke("update_chapter_meta", { id, patch });
 }
-export function saveDrafts(drafts: DraftInput[]): Promise<void> {
-  return invoke("save_drafts", { drafts });
+/** `onlyEmpty` skips paragraphs that already have a draft, so typed text is never overwritten. */
+export function saveDrafts(drafts: DraftInput[], onlyEmpty = false): Promise<void> {
+  return invoke("save_drafts", { drafts, onlyEmpty });
 }
 export function setChapterStatus(id: number, status: ChapterStatus): Promise<void> {
   return invoke("set_chapter_status", { id, status });
@@ -487,10 +488,9 @@ export function narrationDownload(id: string): Promise<void> {
 export function narrationRemove(id: string): Promise<void> {
   return invoke("narration_remove", { id });
 }
-/** WAV bytes for `text` read by a downloaded voice. */
-export async function narrate(text: string, voiceId: string, lang: Lang): Promise<Uint8Array> {
-  const bytes = await invoke<number[]>("narrate", { text, voiceId, lang });
-  return Uint8Array.from(bytes);
+/** WAV audio for `text` read by a downloaded voice, base64 encoded. */
+export function narrate(text: string, voiceId: string, lang: Lang): Promise<string> {
+  return invoke<string>("narrate", { text, voiceId, lang });
 }
 export const onNarrationProgress = (cb: (p: NarrationProgress) => void) =>
   on<NarrationProgress>("narration-progress", cb);

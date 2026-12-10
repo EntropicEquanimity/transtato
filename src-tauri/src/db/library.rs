@@ -317,9 +317,30 @@ pub fn save_raw_chapter(
     url: Option<&str>,
     paragraphs: &[String],
 ) -> AppResult<Chapter> {
-    let part = part.filter(|p| *p >= 1);
     let tx = conn.transaction()?;
-    get_novel(&tx, novel_id)?;
+    let (chapter_id, _) =
+        save_raw_in(&tx, novel_id, number, part, title_src, url, paragraphs, true)?;
+    let chapter = load_chapter(&tx, chapter_id)?;
+    tx.commit()?;
+    Ok(chapter)
+}
+
+/// Saves one chapter row inside the caller's transaction. Returns the row's id and the ids of
+/// its new paragraphs. With `carry`, drafts move over by paragraph index (stale when the text
+/// changed); without it the caller carries them itself.
+#[allow(clippy::too_many_arguments)]
+fn save_raw_in(
+    tx: &Connection,
+    novel_id: i64,
+    number: i32,
+    part: Option<i32>,
+    title_src: &str,
+    url: Option<&str>,
+    paragraphs: &[String],
+    carry: bool,
+) -> AppResult<(i64, Vec<i64>)> {
+    let part = part.filter(|p| *p >= 1);
+    get_novel(tx, novel_id)?;
     let existing: Option<(i64, i32)> = tx
         .query_row(
             "SELECT id, raw_version FROM chapters \
@@ -329,6 +350,7 @@ pub fn save_raw_chapter(
         )
         .optional()?;
 
+    let mut pids = Vec::with_capacity(paragraphs.len());
     let chapter_id = match existing {
         None => {
             tx.execute(
@@ -342,6 +364,7 @@ pub fn save_raw_chapter(
                     "INSERT INTO paragraphs (chapter_id, raw_version, idx, text) VALUES (?1, 1, ?2, ?3)",
                     params![id, i as i64, text],
                 )?;
+                pids.push(tx.last_insert_rowid());
             }
             id
         }
@@ -359,6 +382,10 @@ pub fn save_raw_chapter(
                     params![id, new_v, idx, text],
                 )?;
                 let new_pid = tx.last_insert_rowid();
+                pids.push(new_pid);
+                if !carry {
+                    continue;
+                }
                 let old: Option<(String, String, Option<String>, i64)> = tx
                     .query_row(
                         "SELECT p.text, d.text, d.source_engine, d.stale FROM paragraphs p \
@@ -381,15 +408,57 @@ pub fn save_raw_chapter(
         }
     };
     tx.execute("UPDATE novels SET updated_at = datetime('now') WHERE id = ?1", params![novel_id])?;
-    let chapter = load_chapter(&tx, chapter_id)?;
-    tx.commit()?;
-    Ok(chapter)
+    Ok((chapter_id, pids))
+}
+
+/// An old paragraph (current version of a row) and its draft, for carrying across a re-split.
+struct OldPara {
+    row_id: i64,
+    text: String,
+    /// (draft text, source engine, stale)
+    draft: Option<(String, Option<String>, bool)>,
+}
+
+/// Maps each new paragraph to an old one (index into `old`): identical text first (same
+/// position, then the nearest free one), then the old paragraph at the same overall position
+/// when it is still free.
+fn match_paragraphs(old: &[String], new: &[String]) -> Vec<Option<usize>> {
+    let mut used = vec![false; old.len()];
+    let mut out: Vec<Option<usize>> = vec![None; new.len()];
+    for (j, t) in new.iter().enumerate() {
+        if j < old.len() && old[j] == *t {
+            used[j] = true;
+            out[j] = Some(j);
+        }
+    }
+    for (j, t) in new.iter().enumerate() {
+        if out[j].is_some() {
+            continue;
+        }
+        let best = (0..old.len())
+            .filter(|i| !used[*i] && old[*i] == *t)
+            .min_by_key(|i| i.abs_diff(j));
+        if let Some(i) = best {
+            used[i] = true;
+            out[j] = Some(i);
+        }
+    }
+    for j in 0..new.len() {
+        if out[j].is_none() && j < old.len() && !used[j] {
+            used[j] = true;
+            out[j] = Some(j);
+        }
+    }
+    out
 }
 
 /// Saves a chapter, splitting it into parts at paragraph boundaries when its text is longer
 /// than `limit` (0 = never split). A chapter that fits has no part. Re-saving carries drafts
-/// over paragraph by paragraph. Parts left from an earlier split that no longer exist are
-/// removed when they hold no drafts; otherwise they're kept with their drafts marked stale.
+/// over: paragraph by paragraph when the parts are the same as before; otherwise (unsplit to
+/// split, a changed limit, ...) by reading order across all parts, matching identical text
+/// first, then position, and marking a draft stale when its text changed. Old rows that no
+/// longer exist as parts are removed once their drafts have been carried; a row holding a
+/// draft that couldn't be placed is kept with that draft marked stale. One transaction.
 pub fn save_raw_chapter_parts(
     conn: &mut Connection,
     novel_id: i64,
@@ -401,37 +470,113 @@ pub fn save_raw_chapter_parts(
 ) -> AppResult<Vec<Chapter>> {
     let groups = super::split::split_paragraphs(paragraphs, limit);
     let single = groups.len() == 1;
-    let mut saved = Vec::with_capacity(groups.len());
-    for (i, group) in groups.iter().enumerate() {
-        let part = if single { None } else { Some(i as i32 + 1) };
-        saved.push(save_raw_chapter(conn, novel_id, number, part, title_src, url, group)?);
-    }
+    let new_parts: Vec<Option<i32>> =
+        (0..groups.len()).map(|i| if single { None } else { Some(i as i32 + 1) }).collect();
 
-    let keep: Vec<i64> = saved.iter().map(|c| c.id).collect();
-    let others: Vec<(i64, i32)> = {
-        let mut stmt = conn.prepare(
-            "SELECT id, raw_version FROM chapters WHERE novel_id = ?1 AND number = ?2",
+    let tx = conn.transaction()?;
+    let old_rows: Vec<(i64, Option<i32>, i32)> = {
+        let mut stmt = tx.prepare(
+            "SELECT id, part, raw_version FROM chapters WHERE novel_id = ?1 AND number = ?2 \
+             ORDER BY COALESCE(part, 0), id",
         )?;
-        let rows = stmt.query_map(params![novel_id, number], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = stmt.query_map(params![novel_id, number], |r| {
+            Ok((r.get(0)?, r.get::<_, Option<i32>>(1)?.filter(|p| *p >= 1), r.get(2)?))
+        })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
-    for (id, raw_version) in others.into_iter().filter(|(id, _)| !keep.contains(id)) {
-        let drafts: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM drafts d JOIN paragraphs p ON p.id = d.paragraph_id \
-             WHERE p.chapter_id = ?1",
-            params![id],
-            |r| r.get(0),
-        )?;
-        if drafts == 0 {
-            conn.execute("DELETE FROM chapters WHERE id = ?1", params![id])?;
-        } else {
-            conn.execute(
-                "UPDATE drafts SET stale = 1 WHERE paragraph_id IN \
-                 (SELECT id FROM paragraphs WHERE chapter_id = ?1 AND raw_version = ?2)",
-                params![id, raw_version],
+    // Same layout: the same parts, each with as many paragraphs as before.
+    let mut same_layout = old_rows.len() == new_parts.len();
+    if same_layout {
+        for ((row_id, part, raw_version), (group, new_part)) in
+            old_rows.iter().zip(groups.iter().zip(&new_parts))
+        {
+            let n: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM paragraphs WHERE chapter_id = ?1 AND raw_version = ?2",
+                params![row_id, raw_version],
+                |r| r.get(0),
             )?;
+            if part != new_part || n as usize != group.len() {
+                same_layout = false;
+                break;
+            }
         }
     }
+
+    // Old paragraphs in reading order, read before any row is bumped to a new version.
+    let mut old: Vec<OldPara> = Vec::new();
+    if !same_layout {
+        for (row_id, _, raw_version) in &old_rows {
+            let mut stmt = tx.prepare(
+                "SELECT p.text, d.text, d.source_engine, d.stale FROM paragraphs p \
+                 LEFT JOIN drafts d ON d.paragraph_id = p.id \
+                 WHERE p.chapter_id = ?1 AND p.raw_version = ?2 ORDER BY p.idx",
+            )?;
+            let rows = stmt.query_map(params![row_id, raw_version], |r| {
+                let dt: Option<String> = r.get(1)?;
+                Ok(OldPara {
+                    row_id: *row_id,
+                    text: r.get(0)?,
+                    draft: match dt {
+                        Some(t) => Some((t, r.get(2)?, r.get::<_, i64>(3)? != 0)),
+                        None => None,
+                    },
+                })
+            })?;
+            for p in rows {
+                old.push(p?);
+            }
+        }
+    }
+
+    let mut ids = Vec::with_capacity(groups.len());
+    let mut new_pids: Vec<i64> = Vec::new();
+    for (group, part) in groups.iter().zip(&new_parts) {
+        let (id, pids) =
+            save_raw_in(&tx, novel_id, number, *part, title_src, url, group, same_layout)?;
+        ids.push(id);
+        new_pids.extend(pids);
+    }
+
+    if !same_layout {
+        let old_texts: Vec<String> = old.iter().map(|o| o.text.clone()).collect();
+        let new_texts: Vec<String> = groups.iter().flatten().cloned().collect();
+        let map = match_paragraphs(&old_texts, &new_texts);
+        let mut placed = vec![false; old.len()];
+        for (j, m) in map.iter().enumerate() {
+            let Some(i) = *m else { continue };
+            let Some((text, engine, was_stale)) = &old[i].draft else { continue };
+            let stale = *was_stale || old[i].text != new_texts[j];
+            tx.execute(
+                "INSERT INTO drafts (paragraph_id, text, source_engine, stale) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![new_pids[j], text, engine, stale as i64],
+            )?;
+            placed[i] = true;
+        }
+        // Rows that are no longer parts: delete once every draft was carried, else keep them
+        // with their drafts marked stale.
+        for (row_id, _, raw_version) in old_rows.iter().filter(|(id, ..)| !ids.contains(id)) {
+            let lost = old
+                .iter()
+                .enumerate()
+                .any(|(i, o)| o.row_id == *row_id && o.draft.is_some() && !placed[i]);
+            if lost {
+                tx.execute(
+                    "UPDATE drafts SET stale = 1 WHERE paragraph_id IN \
+                     (SELECT id FROM paragraphs WHERE chapter_id = ?1 AND raw_version = ?2)",
+                    params![row_id, raw_version],
+                )?;
+            } else {
+                tx.execute("DELETE FROM chapters WHERE id = ?1", params![row_id])?;
+            }
+        }
+    }
+
+    let saved = ids
+        .iter()
+        .map(|id| load_chapter(&tx, *id))
+        .collect::<AppResult<Vec<_>>>()?;
+    tx.commit()?;
     Ok(saved)
 }
 
@@ -480,6 +625,9 @@ pub fn update_chapter_meta(
     part: Option<Option<i32>>,
 ) -> AppResult<Chapter> {
     let cur = load_chapter(conn, id)?;
+    if number.is_some_and(|n| n < 1) {
+        return Err(AppError::Invalid("Chapter number must be 1 or more.".into()));
+    }
     let new_number = number.unwrap_or(cur.number);
     let new_part = match part {
         None => cur.part,
@@ -504,9 +652,23 @@ pub fn update_chapter_meta(
     load_chapter(conn, id)
 }
 
-pub fn save_drafts(conn: &mut Connection, drafts: &[DraftInput]) -> AppResult<()> {
+/// Saves drafts. With `only_empty`, paragraphs that already have a non-empty draft for the
+/// current raw version are skipped (so a background run can't overwrite what was typed).
+pub fn save_drafts(conn: &mut Connection, drafts: &[DraftInput], only_empty: bool) -> AppResult<()> {
     let tx = conn.transaction()?;
     for d in drafts {
+        if only_empty {
+            let has: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM drafts d JOIN paragraphs p ON p.id = d.paragraph_id \
+                 JOIN chapters c ON c.id = p.chapter_id AND c.raw_version = p.raw_version \
+                 WHERE d.paragraph_id = ?1 AND TRIM(d.text) <> '')",
+                params![d.paragraph_id],
+                |r| r.get(0),
+            )?;
+            if has {
+                continue;
+            }
+        }
         let n = tx.execute(
             "INSERT INTO drafts (paragraph_id, text, source_engine, stale, updated_at) \
              VALUES (?1, ?2, ?3, 0, datetime('now')) \
@@ -653,8 +815,12 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn save_drafts(db: tauri::State<'_, Db>, drafts: Vec<DraftInput>) -> Result<(), AppError> {
-        db.with(|c| super::save_drafts(c, &drafts))
+    pub fn save_drafts(
+        db: tauri::State<'_, Db>,
+        drafts: Vec<DraftInput>,
+        only_empty: Option<bool>,
+    ) -> Result<(), AppError> {
+        db.with(|c| super::save_drafts(c, &drafts, only_empty.unwrap_or(false)))
     }
 
     #[tauri::command]
@@ -728,6 +894,7 @@ mod tests {
                     DraftInput { paragraph_id: d.paragraphs[0].id, text: "draft A".into(), source_engine: None },
                     DraftInput { paragraph_id: d.paragraphs[1].id, text: "draft B".into(), source_engine: Some("deepl".into()) },
                 ],
+                false,
             )?;
             save_raw_chapter(c, nid, 1, None, "T", None, &strs(&["A", "B changed", "C"]))?;
             let d = get_chapter(c, ch.id)?;
@@ -843,6 +1010,7 @@ mod tests {
             save_drafts(
                 c,
                 &[DraftInput { paragraph_id: first.paragraphs[0].id, text: "d".into(), source_engine: None }],
+                false,
             )?;
             let again = save_raw_chapter_parts(c, nid, 5, "T", None, &paras, 4000)?;
             assert_eq!(again.len(), 3);
@@ -851,14 +1019,189 @@ mod tests {
             let d = get_chapter(c, again[0].id)?;
             assert_eq!(d.paragraphs[0].draft.as_deref(), Some("d"));
             assert!(!d.paragraphs[0].stale_draft);
-            // shrinking to one chapter: the old part rows with a draft stay (stale), empty ones go
+            // shrinking to one chapter carries the draft and drops the emptied part rows
             let one = save_raw_chapter_parts(c, nid, 5, "T", None, &paras, 0)?;
             assert_eq!(one.len(), 1);
             assert_eq!(one[0].part, None);
+            assert_eq!(list_chapters(c, Some(nid), None)?.len(), 1);
+            let d = get_chapter(c, one[0].id)?;
+            assert_eq!(d.paragraphs[0].draft.as_deref(), Some("d"));
+            assert!(!d.paragraphs[0].stale_draft);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    fn draft_texts(c: &Connection, chapter_id: i64) -> Vec<Option<(String, bool)>> {
+        get_chapter(c, chapter_id)
+            .unwrap()
+            .paragraphs
+            .into_iter()
+            .map(|p| p.draft.map(|d| (d, p.stale_draft)))
+            .collect()
+    }
+
+    fn draft_all(c: &mut Connection, ids: &[i64], texts: &[String]) {
+        let mut inputs = Vec::new();
+        for id in ids {
+            for p in get_chapter(c, *id).unwrap().paragraphs {
+                inputs.push(DraftInput {
+                    paragraph_id: p.id,
+                    text: format!("d:{}", p.text),
+                    source_engine: None,
+                });
+            }
+        }
+        assert_eq!(inputs.len(), texts.len());
+        save_drafts(c, &inputs, false).unwrap();
+    }
+
+    #[test]
+    fn regrab_unsplit_to_split_carries_drafts() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let paras = long_paras(90);
+            let one = save_raw_chapter_parts(c, nid, 5, "T", None, &paras, 0)?;
+            assert_eq!(one.len(), 1);
+            draft_all(c, &[one[0].id], &paras);
+            let parts = save_raw_chapter_parts(c, nid, 5, "T", None, &paras, 4000)?;
+            assert_eq!(parts.len(), 3);
+            // The old unsplit row is gone; every paragraph kept its draft, none stale.
+            assert_eq!(list_chapters(c, Some(nid), None)?.len(), 3);
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM drafts", [], |r| r.get(0))?;
+            assert_eq!(n, 90);
+            for p in &parts {
+                for (i, d) in get_chapter(c, p.id)?.paragraphs.iter().enumerate() {
+                    assert_eq!(d.draft.as_deref(), Some(format!("d:{}", d.text).as_str()), "{i}");
+                    assert!(!d.stale_draft);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn regrab_changed_limit_carries_drafts() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let paras = long_paras(90);
+            let parts = save_raw_chapter_parts(c, nid, 5, "T", None, &paras, 4000)?;
+            let ids: Vec<i64> = parts.iter().map(|p| p.id).collect();
+            draft_all(c, &ids, &paras);
+            // A smaller limit gives more parts; one paragraph's text also changed.
+            let mut changed = paras.clone();
+            changed[10] = "新的一段".into();
+            let again = save_raw_chapter_parts(c, nid, 5, "T", None, &changed, 2500)?;
+            assert!(again.len() > 3);
+            let mut seen = 0;
+            for p in &again {
+                for d in get_chapter(c, p.id)?.paragraphs {
+                    let want_stale = d.text == "新的一段";
+                    if want_stale {
+                        // Position fallback: it got the draft of the paragraph it replaced.
+                        assert_eq!(d.draft.as_deref(), Some(format!("d:{}", paras[10]).as_str()));
+                    } else {
+                        assert_eq!(d.draft.as_deref(), Some(format!("d:{}", d.text).as_str()));
+                    }
+                    assert_eq!(d.stale_draft, want_stale);
+                    seen += 1;
+                }
+            }
+            assert_eq!(seen, 90);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn regrab_keeps_row_with_unplaceable_draft() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let one = save_raw_chapter_parts(c, nid, 1, "T", None, &strs(&["A", "B", "C"]), 0)?;
+            draft_all(c, &[one[0].id], &strs(&["A", "B", "C"]));
+            // Two paragraphs now, split into parts: the third old draft has nowhere to go.
+            let big = vec!["字".repeat(30), "字".repeat(31)];
+            let new = save_raw_chapter_parts(c, nid, 1, "T", None, &big, 20)?;
+            assert_eq!(new.len(), 2);
             let rows = list_chapters(c, Some(nid), None)?;
-            assert_eq!(rows.len(), 2);
-            let kept = get_chapter(c, parts[0].id)?;
-            assert!(kept.paragraphs[0].stale_draft);
+            assert_eq!(rows.len(), 3);
+            let kept = draft_texts(c, one[0].id);
+            assert!(kept.iter().all(|d| d.as_ref().is_some_and(|(_, stale)| *stale)));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn regrab_is_atomic() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let paras = long_paras(90);
+            let one = save_raw_chapter_parts(c, nid, 5, "T", None, &paras, 0)?;
+            save_drafts(
+                c,
+                &[DraftInput {
+                    paragraph_id: get_chapter(c, one[0].id)?.paragraphs[3].id,
+                    text: "boom".into(),
+                    source_engine: None,
+                }],
+                false,
+            )?;
+            c.execute_batch(
+                "CREATE TEMP TRIGGER fail_carry BEFORE INSERT ON drafts WHEN NEW.text = 'boom' \
+                 BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;",
+            )?;
+            let err = save_raw_chapter_parts(c, nid, 5, "T", None, &paras, 4000);
+            assert!(err.is_err());
+            // Nothing changed: still the one unsplit row at version 1, one draft.
+            let rows = list_chapters(c, Some(nid), None)?;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].chapter.id, one[0].id);
+            assert_eq!(rows[0].chapter.raw_version, 1);
+            assert_eq!(rows[0].chapter.part, None);
+            let np: i64 = c.query_row("SELECT COUNT(*) FROM paragraphs", [], |r| r.get(0))?;
+            assert_eq!(np, 90);
+            let nd: i64 = c.query_row("SELECT COUNT(*) FROM drafts", [], |r| r.get(0))?;
+            assert_eq!(nd, 1);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn save_drafts_only_empty_skips_existing() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let ch = save_raw_chapter(c, nid, 1, None, "T", None, &strs(&["A", "B", "C"]))?;
+            let ps = get_chapter(c, ch.id)?.paragraphs;
+            let inp = |i: usize, t: &str| DraftInput { paragraph_id: ps[i].id, text: t.into(), source_engine: None };
+            save_drafts(c, &[inp(0, "typed"), inp(1, "   ")], false)?;
+            save_drafts(c, &[inp(0, "machine"), inp(1, "machine"), inp(2, "machine")], true)?;
+            let d: Vec<Option<String>> =
+                get_chapter(c, ch.id)?.paragraphs.into_iter().map(|p| p.draft).collect();
+            assert_eq!(d[0].as_deref(), Some("typed"));
+            assert_eq!(d[1].as_deref(), Some("machine"));
+            assert_eq!(d[2].as_deref(), Some("machine"));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn update_chapter_meta_rejects_number_below_one() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let ch = save_raw_chapter(c, nid, 1, None, "T", None, &strs(&["A"]))?;
+            assert!(update_chapter_meta(c, ch.id, None, Some(0), None).is_err());
+            assert!(update_chapter_meta(c, ch.id, None, Some(-3), None).is_err());
+            assert!(update_chapter_meta(c, ch.id, None, Some(2), None).is_ok());
             Ok(())
         })
         .unwrap();
@@ -871,7 +1214,7 @@ mod tests {
             let nid = novel(c);
             let ch = save_raw_chapter(c, nid, 1, None, "T", None, &strs(&["x"]))?;
             let pid = get_chapter(c, ch.id)?.paragraphs[0].id;
-            save_drafts(c, &[DraftInput { paragraph_id: pid, text: "d".into(), source_engine: None }])?;
+            save_drafts(c, &[DraftInput { paragraph_id: pid, text: "d".into(), source_engine: None }], false)?;
             c.execute("INSERT INTO engine_results (paragraph_id, engine_id, text) VALUES (?1, 'e', 't')", [pid])?;
             delete_novel(c, nid)?;
             for t in ["novels", "chapters", "paragraphs", "drafts", "engine_results"] {

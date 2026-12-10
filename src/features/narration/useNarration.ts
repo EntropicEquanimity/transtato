@@ -32,6 +32,14 @@ export function voiceFor(lang: Lang, voices: SpeechSynthesisVoice[]): SpeechSynt
   return null;
 }
 
+/** Decodes base64 audio into a WAV blob. */
+export function base64ToBlob(b64: string, type = "audio/wav"): Blob {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes as BlobPart], { type });
+}
+
 function synth(): SpeechSynthesis | null {
   return typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
 }
@@ -68,7 +76,7 @@ export function useNarration() {
     (items: Paragraph[], lang: Lang, voiceId: string, mine: number) => {
       const fetchUrl = (i: number) => {
         const p = narrate(items[i].text, voiceId, lang).then((b) =>
-          URL.createObjectURL(new Blob([b as BlobPart], { type: "audio/wav" }))
+          URL.createObjectURL(base64ToBlob(b))
         );
         p.catch(() => {}); // a prefetch nobody awaits must not be an unhandled rejection
         return p;
