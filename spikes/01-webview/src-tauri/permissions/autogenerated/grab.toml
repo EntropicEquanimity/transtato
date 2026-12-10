@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-grab"
+description = "Enables the grab command without any pre-configured scope."
+commands.allow = ["grab"]
+
+[[permission]]
+identifier = "deny-grab"
+description = "Denies the grab command without any pre-configured scope."
+commands.deny = ["grab"]

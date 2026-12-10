@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-grab-result"
+description = "Enables the grab_result command without any pre-configured scope."
+commands.allow = ["grab_result"]
+
+[[permission]]
+identifier = "deny-grab-result"
+description = "Denies the grab_result command without any pre-configured scope."
+commands.deny = ["grab_result"]

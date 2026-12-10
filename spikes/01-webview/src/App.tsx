@@ -1,49 +1,73 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+interface GrabDone {
+  url: string;
+  title: string;
+  paragraphs: string[];
+  nextUrl: string | null;
+  puaRatio: number;
+}
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+function App() {
+  const [url, setUrl] = useState("https://www.qidian.com");
+  const [grab, setGrab] = useState<GrabDone | null>(null);
+  const [title, setTitle] = useState("Spike test");
+  const [body, setBody] = useState("<p>First paragraph.</p><p>Second paragraph.</p>");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const un = listen<GrabDone>("grab-done", (e) => setGrab(e.payload));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
+  async function run(cmd: string, args?: Record<string, unknown>) {
+    setError("");
+    try {
+      await invoke(cmd, args);
+    } catch (e) {
+      setError(`${cmd}: ${String(e)}`);
+    }
   }
+
+  const paras = grab?.paragraphs ?? [];
 
   return (
     <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+      <h1>Transtato spike</h1>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
+      <section>
+        <input value={url} onChange={(e) => setUrl(e.target.value)} style={{ width: "28em" }} />
+        <button onClick={() => run("open_browser", { url })}>Open browser</button>
+        <button onClick={() => run("forget_logins")}>Forget logins</button>
+      </section>
 
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
+      <section>
+        <button onClick={() => run("grab")}>Grab chapter</button>
+        {grab && (
+          <div>
+            <p>
+              {paras.length} paragraphs, puaRatio {grab.puaRatio.toFixed(4)}, next: {grab.nextUrl ?? "none"}
+            </p>
+            <p>First: {paras[0] ?? ""}</p>
+            <p>Last: {paras[paras.length - 1] ?? ""}</p>
+            <textarea readOnly rows={12} style={{ width: "100%" }} value={paras.join("\n\n")} />
+          </div>
+        )}
+      </section>
+
+      <section>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} />
+        <br />
+        <textarea rows={4} style={{ width: "100%" }} value={body} onChange={(e) => setBody(e.target.value)} />
+        <button onClick={() => run("fill_post", { title, bodyHtml: body })}>Fill Patreon</button>
+      </section>
+
+      {error && <p style={{ color: "crimson" }}>{error}</p>}
     </main>
   );
 }

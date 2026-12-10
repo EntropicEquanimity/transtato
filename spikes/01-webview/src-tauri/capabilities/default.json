@@ -5,6 +5,10 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default"
+    "opener:default",
+    "allow-open-browser",
+    "allow-forget-logins",
+    "allow-grab",
+    "allow-fill-post"
   ]
 }
