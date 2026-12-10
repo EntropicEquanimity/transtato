@@ -20,9 +20,4 @@ Transtato checks for updates by itself and asks before installing. You can chang
 
 <!-- Screenshots: to be added, taken from the running app. -->
 
-<!-- TODO(release setup): `plugins.updater.pubkey` in src-tauri/tauri.conf.json is the placeholder
-     REPLACE_WITH_UPDATER_PUBLIC_KEY. Generate a key with `npx tauri signer generate -w ~/.tauri/transtato.key`,
-     paste the public key there, and add the repo secrets TAURI_SIGNING_PRIVATE_KEY and
-     TAURI_SIGNING_PRIVATE_KEY_PASSWORD (plan Task 15, Step 5). Updates and releases do not work until then. -->
-
 Licence: GPL-3.0.

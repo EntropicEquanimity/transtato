@@ -42,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1NkY3MjY3OEU0MkUxQzIKUldUQzRVS09aM0p2SmV4bDhBZmx2NnZGM21jQkt3ak1kTFIrSUJ3SUhWQm1pZGhPUWZNeHNyVUQK",
       "endpoints": [
         "https://github.com/EntropicEquanimity/transtato/releases/latest/download/latest.json"
       ]
