@@ -8,18 +8,22 @@ import {
   onBatchProgress,
   onBrowserTitle,
   onBrowserUrl,
+  onTabsChanged,
   saveGrab,
   setBrowserTop,
   showView,
   stopGrab,
+  tabList,
   type BatchProgress,
   type Bookmark,
   type GrabDone,
+  type TabInfo,
 } from "@/lib/ipc";
 import AssignNovelDialog, { type AssignChoice } from "./AssignNovelDialog";
 import BookmarksBar from "./BookmarksBar";
 import { findByUrl, togglePage } from "./bookmarkOps";
 import BrowserToolbar from "./BrowserToolbar";
+import TabStrip from "./TabStrip";
 import GrabToast, { type ToastState } from "./GrabToast";
 
 const errorText = (e: unknown, fallback: string) =>
@@ -37,6 +41,7 @@ export default function BrowsePage() {
   const [batch, setBatch] = useState<BatchProgress | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [assign, setAssign] = useState<GrabDone | null>(null);
+  const [tabs, setTabs] = useState<TabInfo[]>([]);
   const [marks, setMarks] = useState<Bookmark[]>([]);
   const chrome = useRef<HTMLDivElement>(null);
   const toastBox = useRef<HTMLDivElement>(null);
@@ -59,7 +64,14 @@ export default function BrowsePage() {
         }
       })
       .catch(() => {});
+    tabList().then(setTabs).catch(() => {});
     const unlisten = [
+      onTabsChanged((list) => {
+        setTabs(list);
+        const active = list.find((t) => t.active);
+        setUrl(active?.url ?? "");
+        setTitle(active?.title ?? "");
+      }),
       onBrowserUrl(setUrl),
       onBrowserTitle(setTitle),
       onBatchProgress((p) => {
@@ -181,6 +193,7 @@ export default function BrowsePage() {
   return (
     <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
       <div ref={chrome} className="shrink-0">
+        <TabStrip tabs={tabs} />
         <BrowserToolbar
           url={url}
           grabbing={grabbing}
@@ -212,7 +225,11 @@ export default function BrowsePage() {
 
       {/* Visible only until the first page opens; the page view covers it after that. */}
       <div className="flex-1 flex items-center justify-center text-[var(--tt-muted)] text-[14px] px-[24px] text-center">
-        {url ? "Loading the page…" : "Type a web address above and press Enter to start browsing."}
+        {tabs.length === 0
+          ? "Type a web address or search to open a tab."
+          : url
+            ? "Loading the page…"
+            : "Type a web address above and press Enter to start browsing."}
       </div>
 
       {assign && (
