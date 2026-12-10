@@ -1,5 +1,11 @@
 node_modules/
-target/
 dist/
-spikes/*/samples/
+dist-ssr/
+target/
+*.local
+*.log
 .DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+spikes/*/samples/
