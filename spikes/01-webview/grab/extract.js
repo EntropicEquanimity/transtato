@@ -10,7 +10,8 @@
       }
     }
     var clone = document.cloneNode(true);
-    var junk = clone.querySelectorAll('*');
+    // Only strip comment widgets INSIDE paragraphs: matching containers here once removed the whole chapter.
+    var junk = clone.querySelectorAll('p *');
     for (var k = junk.length - 1; k >= 0; k--) {
       var el = junk[k];
       var sig = (typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || '');
