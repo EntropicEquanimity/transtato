@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::webview::{NewWindowResponse, WebviewBuilder};
 use tauri::{
@@ -19,8 +20,62 @@ pub fn browser_profile_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
         .join("browser-profile")
 }
 
+const AUTH_HOSTS: &[&str] = &["accounts.google.com", "appleid.apple.com", "login.microsoftonline.com"];
+
+fn is_auth_host(url: &url::Url) -> bool {
+    let host = url.host_str().unwrap_or("");
+    let path = url.path();
+    AUTH_HOSTS.contains(&host)
+        || ((host == "www.facebook.com" || host == "m.facebook.com")
+            && (path.starts_with("/dialog") || path.starts_with("/login")))
+        || (host == "discord.com" && path.starts_with("/oauth2"))
+        || (host == "github.com" && path.starts_with("/login"))
+}
+
+/// Sign-in popups need a real window (window.opener); other new-window requests
+/// are plain links and should navigate the existing browser view.
+pub fn is_signin_popup(url: &url::Url, has_size: bool) -> bool {
+    has_size || is_auth_host(url)
+}
+
+fn close_later(app: &AppHandle, label: &str) {
+    let app = app.clone();
+    let label = label.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.destroy();
+        }
+    });
+}
+
+#[cfg(windows)]
+fn close_on_window_close_requested(
+    w: &tauri::webview::PlatformWebview,
+    app: AppHandle,
+    label: String,
+) {
+    use webview2_com::WindowCloseRequestedEventHandler;
+    unsafe {
+        if let Ok(core) = w.controller().CoreWebView2() {
+            let handler = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                close_later(&app, &label);
+                Ok(())
+            }));
+            let mut token: i64 = 0;
+            if let Err(e) = core.add_WindowCloseRequested(&handler, &mut token) {
+                eprintln!("[transtato] add_WindowCloseRequested failed: {e}");
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 fn mute_platform_webview(w: tauri::webview::PlatformWebview) {
+    mute_inner(&w)
+}
+
+#[cfg(windows)]
+fn mute_inner(w: &tauri::webview::PlatformWebview) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
     use windows::core::Interface;
     unsafe {
@@ -84,10 +139,21 @@ pub async fn ensure_browser(app: &AppHandle, url: &str) -> Result<(), String> {
             keep
         })
         .on_new_window(move |url, features| {
+            if !is_signin_popup(&url, features.size().is_some()) {
+                // Ordinary target=_blank link: stay in the single browser view.
+                if let Some(v) = popup_app.get_webview(BROWSER_LABEL) {
+                    let _ = v.navigate(url);
+                }
+                return NewWindowResponse::Deny;
+            }
             // OAuth sign-in needs window.opener, so allow a real popup window that
             // shares the browser's data directory (same cookies) and is muted.
             let n = POPUP_COUNTER.fetch_add(1, Ordering::Relaxed);
             let label = format!("popup-{n}");
+            let seen_auth = Arc::new(AtomicBool::new(is_auth_host(&url)));
+            let nav_seen = seen_auth.clone();
+            let nav_app2 = popup_app.clone();
+            let nav_label = label.clone();
             let built = WebviewWindowBuilder::new(
                 &popup_app,
                 &label,
@@ -99,14 +165,28 @@ pub async fn ensure_browser(app: &AppHandle, url: &str) -> Result<(), String> {
             .on_document_title_changed(|w, title| {
                 let _ = w.set_title(&title);
             })
+            .on_navigation(move |u| {
+                if is_auth_host(u) {
+                    nav_seen.store(true, Ordering::Relaxed);
+                } else if u.as_str() == "about:blank" && nav_seen.load(Ordering::Relaxed) {
+                    close_later(&nav_app2, &nav_label);
+                    return false;
+                }
+                true
+            })
             .build();
             match built {
                 Ok(window) => {
                     #[cfg(windows)]
                     {
                         let w2 = window.clone();
+                        let app2 = popup_app.clone();
+                        let lbl = label.clone();
                         tauri::async_runtime::spawn_blocking(move || {
-                            let _ = w2.with_webview(mute_platform_webview);
+                            let _ = w2.with_webview(move |pw| {
+                                mute_inner(&pw);
+                                close_on_window_close_requested(&pw, app2, lbl);
+                            });
                         });
                     }
                     NewWindowResponse::Create { window }
@@ -217,6 +297,31 @@ pub async fn forget_logins(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn u(s: &str) -> url::Url {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn google_accounts_is_signin() {
+        assert!(is_signin_popup(&u("https://accounts.google.com/o/oauth2/auth?x=1"), false));
+    }
+
+    #[test]
+    fn facebook_dialog_is_signin_but_page_is_not() {
+        assert!(is_signin_popup(&u("https://www.facebook.com/dialog/oauth"), false));
+        assert!(!is_signin_popup(&u("https://www.facebook.com/somepage"), false));
+    }
+
+    #[test]
+    fn qidian_chapter_without_size_is_not_signin() {
+        assert!(!is_signin_popup(&u("https://www.qidian.com/chapter/123/456/"), false));
+    }
+
+    #[test]
+    fn any_url_with_size_is_signin() {
+        assert!(is_signin_popup(&u("https://www.qidian.com/x"), true));
+    }
 
     #[test]
     fn profile_dir_is_under_app_data() {
