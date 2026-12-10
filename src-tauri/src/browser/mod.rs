@@ -118,6 +118,9 @@ fn set_current(app: &AppHandle, f: impl FnOnce(&mut CurrentPage)) {
 }
 
 /// Create the browser webview (or navigate the existing one) and show it.
+/// Opens Qidian's new-tab links in place (see docs/notes/qidian-left-click.md).
+pub(crate) const SAME_TAB_JS: &str = include_str!("same_tab.js");
+
 pub fn ensure_browser(app: &AppHandle, url: url::Url) -> AppResult<()> {
     if let Some(view) = app.get_webview(BROWSER_LABEL) {
         view.navigate(url)
@@ -147,6 +150,7 @@ pub fn ensure_browser(app: &AppHandle, url: url::Url) -> AppResult<()> {
     let load_app = app.clone();
     let builder = WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(url))
         .data_directory(profile_dir_for(app))
+        .initialization_script(SAME_TAB_JS)
         .on_navigation(move |u| {
             set_current(&nav_app, |c| c.url = u.to_string());
             let _ = nav_app.emit_to("main", "browser-url", u.as_str());
