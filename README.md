@@ -1,4 +1,4 @@
-﻿# Transtato
+# Transtato
 
 A desktop helper for web novel translators. It runs entirely on your own computer, with no account and no server of ours.
 
