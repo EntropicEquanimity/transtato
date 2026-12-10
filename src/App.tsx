@@ -7,6 +7,7 @@ import SettingsPage from "@/features/settings/SettingsPage";
 import UsageMeter from "@/features/settings/UsageMeter";
 import UpdateBanner from "@/components/UpdateBanner";
 import HelpMenu from "@/features/onboarding/HelpMenu";
+import TitleBar from "@/components/TitleBar";
 import { useFirstRunTour } from "@/features/onboarding/useTour";
 
 const navLinks: { to: string; label: string; pill?: string }[] = [
@@ -22,7 +23,7 @@ export function Sidebar() {
     <nav
       aria-label="Main"
       data-tour="sidebar"
-      className="w-[220px] h-screen sticky top-0 flex flex-col gap-[6px] bg-[var(--tt-nav)] border-r border-[var(--tt-border)] px-[12px] py-[20px] shrink-0"
+      className="w-[220px] h-full self-start sticky top-0 flex flex-col gap-[6px] bg-[var(--tt-nav)] border-r border-[var(--tt-border)] px-[12px] py-[20px] shrink-0"
     >
       <div className="flex items-center gap-[10px] mb-[14px] px-[12px]">
         <div
@@ -79,11 +80,13 @@ export default function App() {
   useFirstRunTour();
   return (
     <div
-      className="min-h-screen flex bg-[var(--tt-bg)] text-[var(--tt-text)]"
+      className="h-screen flex flex-col bg-[var(--tt-bg)] text-[var(--tt-text)]"
       style={{
         fontFamily: 'Inter, "Noto Sans SC", system-ui, sans-serif',
       }}
     >
+      <TitleBar />
+      <div className="flex-1 min-h-0 flex overflow-y-auto">
       <Sidebar />
       <UpdateBanner />
       <Routes>
@@ -109,6 +112,7 @@ export default function App() {
           element={<SettingsPage />}
         />
       </Routes>
+      </div>
     </div>
   );
 }

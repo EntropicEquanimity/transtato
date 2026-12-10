@@ -179,7 +179,7 @@ export default function BrowsePage() {
   }
 
   return (
-    <main className="flex-1 min-w-0 h-screen flex flex-col overflow-hidden">
+    <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
       <div ref={chrome} className="shrink-0">
         <BrowserToolbar
           url={url}

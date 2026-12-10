@@ -124,7 +124,7 @@ export default function TranslatePage() {
   }
 
   return (
-    <main className="flex-1 min-w-0 h-screen flex">
+    <main className="flex-1 min-w-0 h-full flex">
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="flex flex-wrap items-center gap-[10px] px-[28px] py-[16px] border-b border-[var(--tt-border)]">
           <div className="flex flex-col gap-[2px] mr-auto min-w-0">
