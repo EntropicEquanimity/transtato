@@ -121,10 +121,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ID: ${{ needs.create-release.outputs.release_id }}
+          V: ${{ needs.create-release.outputs.version }}
         run: |
           names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[].name')
           echo "$names"
           echo "$names" | grep -q 'x64-setup.exe.sig$' || { echo "No signed Windows installer; leaving the release as a draft."; exit 1; }
-          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | select(.name=="latest.json") | .url')
-          gh api -H "Accept: application/octet-stream" "$url" | grep -q '"windows-x86_64"' || { echo "latest.json has no Windows entry; leaving the release as a draft."; exit 1; }
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | select(.name=="latest.json") | .id')
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json
+          grep -q '"windows-x86_64"' latest.json || { echo "latest.json has no Windows entry; leaving the release as a draft."; exit 1; }
+          # tauri-action links a draft's files as releases/latest/download/..., which only
+          # finds the newest stable release. Point them at this release's tag instead.
+          if grep -q '/releases/latest/download/' latest.json; then
+            sed -i "s#/releases/latest/download/#/releases/download/v$V/#g" latest.json
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset"
+            up=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq .upload_url | sed 's/{.*//')
+            curl -sS -f -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json"               --data-binary @latest.json "$up?name=latest.json" -o /dev/null
+          fi
+          grep -o '"url": *"[^"]*"' latest.json
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false --jq '.html_url'
