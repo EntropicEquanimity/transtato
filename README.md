@@ -10,6 +10,8 @@ A desktop helper for web novel translators. It runs entirely on your own compute
 - Works with text only: webtoons, manga and manhwa aren't supported.
 - Later: edit, proofread and publish to WordPress, Patreon and Ko-fi from the same app.
 
+**See it in action:** [a 2-minute video](docs/transtato-howto.mp4) of finding a raw chapter, grabbing it, translating, formatting, filling a WordPress post and reading the draft aloud.
+
 **Status:** early development; the first test releases are beta versions. See [the design](docs/superpowers/specs/2026-12-10-transtato-design.md).
 
 ## Known issues
