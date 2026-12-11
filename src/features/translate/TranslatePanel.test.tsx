@@ -81,6 +81,20 @@ describe("TranslatePanel", () => {
     expect(screen.getByText("Ignored glossary: 林凡, 青云宗")).toBeInTheDocument();
   });
 
+  it("underlines glossary targets that were swapped into the source", async () => {
+    setup([para(1)]);
+    await screen.findByText("Google Translate");
+    await emitAndFlush({
+      engineId: "google_free",
+      paragraphId: 1,
+      text: "Then lin fan left",
+      glossaryUsed: ["Lin Fan"],
+    });
+    const hit = screen.getByTitle("From your glossary");
+    expect(hit).toHaveTextContent("lin fan");
+    expect(hit.className).toContain("decoration-dotted");
+  });
+
   it("2 engines from Settings shows 2 cards with highlights", async () => {
     setup([para(1)], vi.fn(), { enginesShown: 2 });
     await screen.findByText("Google Translate");

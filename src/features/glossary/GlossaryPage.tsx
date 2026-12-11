@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   addGlossaryTerm,
   deleteGlossaryTerm,
@@ -7,19 +7,32 @@ import {
   getGlossary,
   getSetting,
   listNovels,
+  moveGlossaryTerm,
   setGlossarySheet,
+  setSetting,
+  setTermSwap,
   syncGlossary,
   updateGlossaryTerm,
   type GlossaryInfo,
   type GlossaryTerm,
   type NewTerm,
   type NovelSummary,
+  type SwapMode,
 } from "@/lib/ipc";
 import Modal, { Field, ModalActions } from "@/components/Modal";
 import { buttonClass, dimWhenDisabled, hintClass, inputClass, primaryButtonClass } from "@/lib/ui";
 
 const errText = (e: unknown, fallback: string) => (e as { message?: string } | null)?.message || fallback;
-const emptyTerm: NewTerm = { source: "", target: "", notes: "", category: "", gender: "" };
+const emptyTerm: NewTerm = { source: "", target: "", notes: "", category: "", gender: "", details: "", chapters: "" };
+const GLOBAL = "global";
+const layoutNames = { standard: "Standard sheet", flat: "Flat sheet", sectioned: "Sectioned sheet" } as const;
+const swapChoices: { value: SwapMode; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "on", label: "On" },
+  { value: "off", label: "Off" },
+];
+type Filter = "all" | "check" | "swapped";
+const pill = "text-[11px] text-[var(--tt-muted)] bg-[var(--tt-border)] rounded-full px-[6px] py-[1px] whitespace-nowrap";
 
 function syncedLabel(iso: string | null): string {
   if (!iso) return "Never synced";
@@ -65,14 +78,26 @@ function TermDialog({
       <h2 id="term-h" className="text-[17px] font-semibold">
         {initial ? "Edit term" : "Add term"}
       </h2>
-      <Field label="Source">
-        <input className={inputClass} value={term.source} onChange={set("source")} autoFocus />
-      </Field>
-      <Field label="English">
-        <input className={inputClass} value={term.target} onChange={set("target")} />
-      </Field>
+      <div className="flex flex-col gap-[2px]">
+        <Field label="Source">
+          <input className={inputClass} value={term.source} onChange={set("source")} autoFocus />
+        </Field>
+        <span className={hintClass}>Separate other spellings with /</span>
+      </div>
+      <div className="flex flex-col gap-[2px]">
+        <Field label="English">
+          <input className={inputClass} value={term.target} onChange={set("target")} />
+        </Field>
+        <span className={hintClass}>Put other acceptable wordings after a /</span>
+      </div>
       <Field label="Notes">
         <input className={inputClass} value={term.notes} onChange={set("notes")} />
+      </Field>
+      <Field label="Details">
+        <input className={inputClass} value={term.details} onChange={set("details")} />
+      </Field>
+      <Field label="Chapters">
+        <input className={inputClass} value={term.chapters} onChange={set("chapters")} />
       </Field>
       <Field label="Category">
         <input className={inputClass} value={term.category} onChange={set("category")} />
@@ -95,12 +120,48 @@ function TermDialog({
   );
 }
 
+function SwapControl({
+  term,
+  disabled,
+  onChange,
+}: {
+  term: GlossaryTerm;
+  disabled: boolean;
+  onChange: (swap: SwapMode) => void;
+}) {
+  return (
+    <div role="group" aria-label={`Swap ${term.source}`} className="inline-flex rounded-[7px] border border-[var(--tt-border)] overflow-hidden">
+      {swapChoices.map((c) => {
+        const on = term.swap === c.value;
+        const label = c.value === "auto" && on ? `Auto · ${term.swapsNow ? "swaps" : "doesn't swap"}` : c.label;
+        return (
+          <button
+            key={c.value}
+            type="button"
+            aria-pressed={on}
+            disabled={disabled}
+            onClick={() => !on && onChange(c.value)}
+            className={`px-[7px] py-[2px] text-[12px] whitespace-nowrap disabled:opacity-60 ${
+              on ? "bg-[var(--tt-accent)] text-[var(--tt-onAccent)]" : "text-[var(--tt-muted)]"
+            }`}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function GlossaryPage() {
   const [novels, setNovels] = useState<NovelSummary[] | null>(null);
-  const [novelId, setNovelId] = useState<number | null>(null);
+  /** undefined until the default is chosen; null is the global glossary. */
+  const [novelId, setNovelId] = useState<number | null | undefined>(undefined);
   const [info, setInfo] = useState<GlossaryInfo | null>(null);
   const [url, setUrl] = useState("");
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [swapOn, setSwapOn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -113,7 +174,7 @@ export default function GlossaryPage() {
         const list = await listNovels();
         if (!live) return;
         setNovels(list);
-        let pick = list[0]?.id ?? null;
+        let pick: number | null = list[0]?.id ?? null;
         try {
           const last = await getSetting<number | null>("lastChapterId", null);
           if (last !== null) {
@@ -127,9 +188,14 @@ export default function GlossaryPage() {
       } catch (e) {
         if (live) {
           setNovels([]);
+          setNovelId(null);
           setError(errText(e, "Couldn't load your library."));
         }
       }
+    })();
+    (async () => {
+      const v = await getSetting<string | null>("glossarySwap", null);
+      if (live) setSwapOn(v !== "false");
     })();
     return () => {
       live = false;
@@ -142,7 +208,7 @@ export default function GlossaryPage() {
   }, []);
 
   useEffect(() => {
-    if (novelId === null) return;
+    if (novelId === undefined) return;
     let live = true;
     setInfo(null);
     setError(null);
@@ -168,15 +234,25 @@ export default function GlossaryPage() {
     }
   }
 
-  const save = () =>
-    novelId !== null && run(async () => apply(await setGlossarySheet(novelId, url.trim())), "Couldn't save the link.");
-  const sync = () => novelId !== null && run(async () => apply(await syncGlossary(novelId)), "Couldn't sync the sheet.");
+  const ready = novelId !== undefined;
+  const save = () => ready && run(async () => apply(await setGlossarySheet(novelId, url.trim())), "Couldn't save the link.");
+  const sync = () => ready && run(async () => apply(await syncGlossary(novelId)), "Couldn't sync the sheet.");
   const refresh = async () => {
-    if (novelId !== null) apply(await getGlossary(novelId));
+    if (ready) apply(await getGlossary(novelId));
   };
 
+  async function toggleSwap(on: boolean) {
+    setSwapOn(on);
+    try {
+      await setSetting("glossarySwap", on ? "true" : "false");
+    } catch {
+      setSwapOn(!on);
+      setError("Couldn't save that setting.");
+    }
+  }
+
   async function copyNew() {
-    if (novelId === null) return;
+    if (!ready) return;
     await run(async () => {
       const tsv = await exportNewTerms(novelId);
       await navigator.clipboard.writeText(tsv);
@@ -186,7 +262,7 @@ export default function GlossaryPage() {
   }
 
   async function saveTerm(term: NewTerm) {
-    if (novelId === null) return;
+    if (!ready) return;
     if (dialog?.term) await updateGlossaryTerm(dialog.term.id, term);
     else await addGlossaryTerm(novelId, term);
     setDialog(null);
@@ -198,172 +274,274 @@ export default function GlossaryPage() {
       await deleteGlossaryTerm(t.id);
       await refresh();
     }, "Couldn't delete that term.");
+  const changeSwap = (t: GlossaryTerm, swap: SwapMode) =>
+    run(async () => {
+      await setTermSwap(t.id, swap);
+      await refresh();
+    }, "Couldn't change that term's swap.");
+  const move = (t: GlossaryTerm, to: number | null) =>
+    run(async () => {
+      await moveGlossaryTerm(t.id, to);
+      await refresh();
+    }, "Couldn't move that term.");
 
-  const terms = info?.terms ?? [];
-  const shown = useMemo(() => {
+  const isGlobalView = novelId === null;
+  const match = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return terms;
-    return terms.filter((t) => [t.source, t.target, t.notes].some((f) => f.toLowerCase().includes(q)));
-  }, [terms, search]);
-  const hasLocal = terms.some((t) => t.origin === "local");
-  const empty = info !== null && terms.length === 0 && !info.sheetUrl;
+    return (t: GlossaryTerm) => {
+      if (filter === "check" && t.checks.length === 0) return false;
+      if (filter === "swapped" && !t.swapsNow) return false;
+      if (!q) return true;
+      return [t.source, ...t.aliases, t.target, ...t.otherTargets, t.notes].some((f) => f.toLowerCase().includes(q));
+    };
+  }, [search, filter]);
+  const terms = useMemo(() => (info?.terms ?? []).filter(match), [info, match]);
+  const globals = useMemo(() => (isGlobalView ? [] : (info?.globalTerms ?? []).filter(match)), [info, match, isGlobalView]);
+  const hasLocal = (info?.terms ?? []).some((t) => t.origin === "local");
+  const empty =
+    info !== null && info.terms.length === 0 && (isGlobalView || info.globalTerms.length === 0) && !info.sheetUrl;
+
+  function row(t: GlossaryTerm, fromGlobal: boolean) {
+    const muted = fromGlobal || t.overridden;
+    return (
+      <tr key={t.id} className={`border-b border-[var(--tt-border)] align-top ${muted ? "text-[var(--tt-muted)]" : ""}`}>
+        <td className={`px-[8px] py-[6px] ${t.overridden ? "line-through" : ""}`}>
+          <div>{t.source}</div>
+          {t.aliases.length > 0 && (
+            <div className="text-[12px] text-[var(--tt-muted)]">{t.aliases.join(" / ")}</div>
+          )}
+          {t.checks.length > 0 && (
+            <div className="text-[12px] text-[var(--tt-muted)] no-underline">{t.checks.join("; ")}</div>
+          )}
+        </td>
+        <td className={`px-[8px] py-[6px] ${t.overridden ? "line-through" : ""}`}>
+          <div>{t.target}</div>
+          {t.otherTargets.length > 0 && (
+            <div className="text-[12px] text-[var(--tt-muted)]">{t.otherTargets.join(" / ")}</div>
+          )}
+        </td>
+        <td className="px-[8px] py-[6px]">{t.category}</td>
+        <td
+          className="px-[8px] py-[6px] text-[var(--tt-muted)] max-w-[220px] truncate"
+          title={[t.notes, t.details, t.chapters && `Chapters: ${t.chapters}`].filter(Boolean).join("\n")}
+        >
+          {t.notes}
+        </td>
+        <td className="px-[8px] py-[6px]">{t.gender}</td>
+        <td className="px-[8px] py-[6px] whitespace-nowrap">
+          <SwapControl term={t} disabled={fromGlobal || busy} onChange={(s) => void changeSwap(t, s)} />
+        </td>
+        <td className="px-[8px] py-[6px]">
+          <div className="flex flex-wrap items-center gap-[6px]">
+            {fromGlobal ? (
+              <span className={pill}>Global</span>
+            ) : (
+              <span className={pill}>{t.origin === "sheet" ? "Sheet" : "Not in sheet"}</span>
+            )}
+            {t.overridesGlobal && <span className={pill}>Overrides global</span>}
+            {t.overridden && <span className={pill}>Overridden here</span>}
+            {!fromGlobal && t.origin === "local" && (
+              <>
+                <button type="button" onClick={() => setDialog({ term: t })} className="text-[13px] underline">
+                  Edit
+                </button>
+                <button type="button" onClick={() => void remove(t)} className="text-[13px] underline">
+                  Delete
+                </button>
+                {isGlobalView ? (
+                  (novels ?? []).length > 0 && (
+                    <select
+                      aria-label={`Move ${t.source} to…`}
+                      className="text-[13px] bg-transparent border border-[var(--tt-border)] rounded-[6px]"
+                      value=""
+                      onChange={(e) => e.target.value && void move(t, Number(e.target.value))}
+                    >
+                      <option value="">Move to…</option>
+                      {(novels ?? []).map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.titleEn || n.titleSrc}
+                        </option>
+                      ))}
+                    </select>
+                  )
+                ) : (
+                  <button type="button" onClick={() => void move(t, null)} className="text-[13px] underline">
+                    Make global
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </td>
+      </tr>
+    );
+  }
+
+  const chip = (value: Filter, label: string) => (
+    <button
+      key={value}
+      type="button"
+      aria-pressed={filter === value}
+      onClick={() => setFilter(value)}
+      className={`px-[10px] py-[4px] rounded-full border text-[12px] ${
+        filter === value
+          ? "bg-[var(--tt-accent)] text-[var(--tt-onAccent)] border-transparent"
+          : "border-[var(--tt-border)] text-[var(--tt-muted)]"
+      }`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <main className="flex-1 min-w-0 px-[32px] py-[28px] flex flex-col gap-[14px]">
       <h1 className="text-[26px] font-semibold tracking-tight">Glossary</h1>
 
-      {novels !== null && novels.length === 0 ? (
-        <p className="text-[var(--tt-muted)]">Add a novel in the Library first. Each novel has its own glossary.</p>
-      ) : (
-        <>
-          <Field label="Novel" className="flex flex-col gap-[4px] text-[13px] max-w-[420px]">
-            <select
+      <Field label="Glossary for" className="flex flex-col gap-[4px] text-[13px] max-w-[420px]">
+        <select
+          className={inputClass}
+          value={novelId === undefined ? "" : novelId === null ? GLOBAL : String(novelId)}
+          onChange={(e) => setNovelId(e.target.value === GLOBAL ? null : Number(e.target.value))}
+        >
+          {novelId === undefined && <option value="" />}
+          <option value={GLOBAL}>All novels (global)</option>
+          {(novels ?? []).map((n) => (
+            <option key={n.id} value={String(n.id)}>
+              {n.titleEn || n.titleSrc}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <div className="flex flex-col gap-[2px]">
+        <label className="flex items-center gap-[8px] text-[13px]">
+          <input type="checkbox" role="switch" checked={swapOn} onChange={(e) => void toggleSwap(e.target.checked)} />
+          Swap terms into the text before translating
+        </label>
+        <p className={hintClass}>
+          Names are put into the raw text before Google, DeepL and the other non-AI translators see it. AI translators
+          get the list as instructions instead.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-[6px] max-w-[720px]">
+        <div className="flex gap-[8px] items-end">
+          <Field label="Google Sheet link" className="flex flex-col gap-[4px] text-[13px] flex-1">
+            <input
               className={inputClass}
-              value={novelId ?? ""}
-              onChange={(e) => setNovelId(Number(e.target.value))}
-            >
-              {(novels ?? []).map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.titleEn || n.titleSrc}
-                </option>
-              ))}
-            </select>
+              value={url}
+              placeholder="https://docs.google.com/spreadsheets/d/…"
+              onChange={(e) => setUrl(e.target.value)}
+            />
           </Field>
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={busy || !ready}
+            className={`${buttonClass} ${dimWhenDisabled}`}
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            onClick={() => void sync()}
+            disabled={busy || !info?.sheetUrl}
+            className={`${primaryButtonClass} ${dimWhenDisabled}`}
+          >
+            Sync
+          </button>
+        </div>
+        <p className={hintClass}>
+          Share the sheet as “Anyone with the link can view”. Transtato only reads it; edit sheet terms in the sheet.
+        </p>
+        {info?.sheetUrl && (
+          <p className={hintClass}>
+            {syncedLabel(info.syncedAt)}
+            {info.layout && ` · ${layoutNames[info.layout]}`}
+            {info.columns.length > 0 && ` · Columns used: ${info.columns.join(", ")}`}
+          </p>
+        )}
+      </div>
 
-          <div className="flex flex-col gap-[6px] max-w-[720px]">
-            <div className="flex gap-[8px] items-end">
-              <Field label="Google Sheet link" className="flex flex-col gap-[4px] text-[13px] flex-1">
-                <input
-                  className={inputClass}
-                  value={url}
-                  placeholder="https://docs.google.com/spreadsheets/d/…"
-                  onChange={(e) => setUrl(e.target.value)}
-                />
-              </Field>
-              <button
-                type="button"
-                onClick={() => void save()}
-                disabled={busy || novelId === null}
-                className={`${buttonClass} ${dimWhenDisabled}`}
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                onClick={() => void sync()}
-                disabled={busy || !info?.sheetUrl}
-                className={`${primaryButtonClass} ${dimWhenDisabled}`}
-              >
-                Sync
-              </button>
-            </div>
-            <p className={hintClass}>
-              Share the sheet as “Anyone with the link can view”. Transtato only reads it; edit sheet terms in the sheet.
-            </p>
-            {info?.sheetUrl && (
-              <p className={hintClass}>
-                {syncedLabel(info.syncedAt)}
-                {info.columns.length > 0 && ` · Columns used: ${info.columns.join(", ")}`}
-              </p>
-            )}
-          </div>
+      {error && (
+        <p role="alert" className="text-[13px] text-[var(--tt-ink)]">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-[13px] text-[var(--tt-muted)]">
+          {notice}
+        </p>
+      )}
 
-          {error && (
-            <p role="alert" className="text-[13px] text-[var(--tt-ink)]">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p role="status" className="text-[13px] text-[var(--tt-muted)]">
-              {notice}
-            </p>
-          )}
-
-          {empty ? (
-            <p className="text-[var(--tt-muted)] mt-[8px]">
-              No terms yet. Paste a Google Sheet link above, or add terms by hand.
-              <button
-                type="button"
-                onClick={() => setDialog({ term: null })}
-                className={`${buttonClass} ml-[10px]`}
-              >
+      {empty ? (
+        <p className="text-[var(--tt-muted)] mt-[8px]">
+          {isGlobalView
+            ? "No global terms yet. Add terms every novel shares, like 轻功 → Qinggong, or link a global sheet."
+            : "No terms yet. Paste a Google Sheet link above, or add terms by hand."}
+          <button type="button" onClick={() => setDialog({ term: null })} className={`${buttonClass} ml-[10px]`}>
+            Add term
+          </button>
+        </p>
+      ) : (
+        info && (
+          <>
+            <div className="flex gap-[8px] items-center flex-wrap">
+              <input
+                type="search"
+                aria-label="Search terms"
+                placeholder="Search terms"
+                className={`${inputClass} max-w-[320px]`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <div role="group" aria-label="Filter terms" className="flex gap-[6px]">
+                {chip("all", "All")}
+                {chip("check", "Needs a look")}
+                {chip("swapped", "Swapped")}
+              </div>
+              <button type="button" onClick={() => setDialog({ term: null })} className={buttonClass}>
                 Add term
               </button>
-            </p>
-          ) : (
-            info && (
-              <>
-                <div className="flex gap-[8px] items-center">
-                  <input
-                    type="search"
-                    aria-label="Search terms"
-                    placeholder="Search terms"
-                    className={`${inputClass} max-w-[320px]`}
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                  <button type="button" onClick={() => setDialog({ term: null })} className={buttonClass}>
-                    Add term
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyNew()}
-                    disabled={!hasLocal || busy}
-                    className={`${buttonClass} ${dimWhenDisabled}`}
-                  >
-                    Copy new terms
-                  </button>
-                </div>
-                <table className="w-full text-[14px] border-collapse">
-                  <thead>
-                    <tr className="text-left text-[12px] text-[var(--tt-muted)]">
-                      {["Source", "English", "Notes", "Category", "Gender", ""].map((h, i) => (
-                        <th key={i} className="font-medium px-[8px] py-[6px] border-b border-[var(--tt-border)]">
-                          {h}
-                        </th>
-                      ))}
+              <button
+                type="button"
+                onClick={() => void copyNew()}
+                disabled={!hasLocal || busy}
+                className={`${buttonClass} ${dimWhenDisabled}`}
+              >
+                Copy new terms
+              </button>
+            </div>
+            <table className="w-full text-[14px] border-collapse">
+              <thead>
+                <tr className="text-left text-[12px] text-[var(--tt-muted)]">
+                  {["Source", "English", "Category", "Notes", "Gender", "Swap", "Where"].map((h) => (
+                    <th key={h} className="font-medium px-[8px] py-[6px] border-b border-[var(--tt-border)]">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {terms.map((t) => row(t, false))}
+                {globals.length > 0 && (
+                  <Fragment>
+                    <tr>
+                      <th
+                        colSpan={7}
+                        className="text-left text-[12px] font-medium text-[var(--tt-muted)] px-[8px] pt-[14px] pb-[4px] border-b border-[var(--tt-border)]"
+                      >
+                        Global terms
+                      </th>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((t) => (
-                      <tr key={t.id} className="border-b border-[var(--tt-border)]">
-                        <td className="px-[8px] py-[6px]">{t.source}</td>
-                        <td className="px-[8px] py-[6px]">{t.target}</td>
-                        <td className="px-[8px] py-[6px] text-[var(--tt-muted)]">{t.notes}</td>
-                        <td className="px-[8px] py-[6px]">{t.category}</td>
-                        <td className="px-[8px] py-[6px]">{t.gender}</td>
-                        <td className="px-[8px] py-[6px] whitespace-nowrap">
-                          <span className="text-[11px] text-[var(--tt-muted)] bg-[var(--tt-border)] rounded-full px-[6px] py-[1px]">
-                            {t.origin === "sheet" ? "Sheet" : "Not in sheet"}
-                          </span>
-                          {t.origin === "local" && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setDialog({ term: t })}
-                                className="ml-[10px] text-[13px] underline"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void remove(t)}
-                                className="ml-[8px] text-[13px] underline"
-                              >
-                                Delete
-                              </button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {shown.length === 0 && <p className="text-[var(--tt-muted)]">No terms match.</p>}
-              </>
-            )
-          )}
-        </>
+                    {globals.map((t) => row(t, true))}
+                  </Fragment>
+                )}
+              </tbody>
+            </table>
+            {terms.length + globals.length === 0 && <p className="text-[var(--tt-muted)]">No terms match.</p>}
+          </>
+        )
       )}
 
       {dialog && (
@@ -371,11 +549,13 @@ export default function GlossaryPage() {
           initial={
             dialog.term
               ? {
-                  source: dialog.term.source,
-                  target: dialog.term.target,
+                  source: [dialog.term.source, ...dialog.term.aliases].join(" / "),
+                  target: [dialog.term.target, ...dialog.term.otherTargets].join(" / "),
                   notes: dialog.term.notes,
                   category: dialog.term.category,
                   gender: dialog.term.gender,
+                  details: dialog.term.details,
+                  chapters: dialog.term.chapters,
                 }
               : null
           }

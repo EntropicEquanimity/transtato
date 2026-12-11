@@ -107,6 +107,8 @@ pub fn run() {
             glossary::update_glossary_term,
             glossary::delete_glossary_term,
             glossary::export_new_terms,
+            glossary::set_term_swap,
+            glossary::move_glossary_term,
             usage::get_usage,
             updater::check_update,
             updater::install_update,

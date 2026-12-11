@@ -191,7 +191,12 @@ const ParagraphRow = memo(function ParagraphRow({
                 <span
                   key={i}
                   className="underline decoration-[var(--tt-accent)] decoration-2 underline-offset-2"
-                  title={`${term.target}${term.notes ? " — " + term.notes : ""}`}
+                  title={[
+                    [term.target, ...term.otherTargets].join(" / "),
+                    term.notes,
+                  ]
+                    .filter(Boolean)
+                    .join(" — ")}
                 >
                   {seg.text}
                 </span>

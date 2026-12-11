@@ -1,6 +1,6 @@
 use rusqlite_migration::M;
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 pub fn migrations() -> rusqlite_migration::Migrations<'static> {
     rusqlite_migration::Migrations::new(vec![
@@ -150,6 +150,57 @@ CREATE TABLE glossary_sources (
 ALTER TABLE engine_results ADD COLUMN gloss TEXT NOT NULL DEFAULT '';
 "#,
         ),
+        // Glossary v2: a global glossary (novel_id NULL), spelling and English alternatives,
+        // per-term swap, and per-scope sheet links (scope 0 = global, else the novel id).
+        M::up(
+            r#"
+CREATE TABLE glossary_terms_new (
+    id INTEGER PRIMARY KEY,
+    novel_id INTEGER REFERENCES novels(id) ON DELETE CASCADE,
+    category TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    aliases TEXT NOT NULL DEFAULT '[]',
+    target TEXT NOT NULL,
+    other_targets TEXT NOT NULL DEFAULT '[]',
+    notes TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '',
+    chapters TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL CHECK(origin IN ('sheet','local')),
+    swap TEXT NOT NULL DEFAULT 'auto' CHECK(swap IN ('auto','on','off')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT INTO glossary_terms_new (id, novel_id, category, source, target, notes, gender, origin, updated_at)
+    SELECT id, novel_id, category, source, target, notes, gender, origin, updated_at FROM glossary_terms;
+DROP TABLE glossary_terms;
+ALTER TABLE glossary_terms_new RENAME TO glossary_terms;
+CREATE INDEX glossary_terms_novel ON glossary_terms(novel_id);
+
+CREATE TABLE glossary_sources_new (
+    scope INTEGER PRIMARY KEY,
+    sheet_url TEXT NOT NULL DEFAULT '',
+    synced_at TEXT,
+    columns TEXT NOT NULL DEFAULT '[]'
+);
+INSERT INTO glossary_sources_new (scope, sheet_url, synced_at, columns)
+    SELECT novel_id, sheet_url, synced_at, columns FROM glossary_sources;
+DROP TABLE glossary_sources;
+ALTER TABLE glossary_sources_new RENAME TO glossary_sources;
+
+CREATE TABLE glossary_swap (
+    scope INTEGER NOT NULL,
+    source_norm TEXT NOT NULL,
+    swap TEXT NOT NULL CHECK(swap IN ('auto','on','off')),
+    PRIMARY KEY (scope, source_norm)
+);
+
+CREATE TRIGGER glossary_novel_deleted AFTER DELETE ON novels BEGIN
+    DELETE FROM glossary_sources WHERE scope = OLD.id;
+    DELETE FROM glossary_swap WHERE scope = OLD.id;
+END;
+"#,
+        )
+        .foreign_key_check(),
     ])
 }
 
@@ -201,6 +252,7 @@ mod tests {
             "usage",
             "glossary_terms",
             "glossary_sources",
+            "glossary_swap",
         ];
 
         for table in &expected {
@@ -306,5 +358,42 @@ mod tests {
             )
             .unwrap();
         assert_eq!((st.as_str(), ac.as_str(), cat.as_str(), tags.as_str(), ty.as_str()), ("inProgress", "", "", "[]", "Chapter"));
+    }
+
+    #[test]
+    fn migration_4_keeps_glossary_and_allows_global_terms() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrations().to_version(&mut conn, 3).unwrap();
+        conn.execute_batch(
+            "INSERT INTO novels (id, title_src, source_lang) VALUES (1, 'N', 'zh');
+             INSERT INTO glossary_terms (id, novel_id, source, target, notes, category, gender, origin)
+                 VALUES (5, 1, '林凡', 'Lin Fan', 'hero', 'Character', 'male', 'local');
+             INSERT INTO glossary_sources (novel_id, sheet_url, synced_at, columns)
+                 VALUES (1, 'https://docs.google.com/spreadsheets/d/abc/edit', '2026-12-01 00:00:00', '[]');",
+        )
+        .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let (id, novel, src, tgt, aliases, other, swap): (i64, Option<i64>, String, String, String, String, String) = conn
+            .query_row(
+                "SELECT id, novel_id, source, target, aliases, other_targets, swap FROM glossary_terms",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+            )
+            .unwrap();
+        assert_eq!((id, novel, src.as_str(), tgt.as_str()), (5, Some(1), "林凡", "Lin Fan"));
+        assert_eq!((aliases.as_str(), other.as_str(), swap.as_str()), ("[]", "[]", "auto"));
+        let (scope, url): (i64, String) =
+            conn.query_row("SELECT scope, sheet_url FROM glossary_sources", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((scope, url.as_str()), (1, "https://docs.google.com/spreadsheets/d/abc/edit"));
+        // A global term (no novel) is allowed, and the cascade still removes a novel's terms.
+        conn.execute("INSERT INTO glossary_terms (novel_id, source, target, origin) VALUES (NULL, '系统', 'System', 'local')", [])
+            .unwrap();
+        conn.execute("DELETE FROM novels WHERE id = 1", []).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM glossary_terms", [], |r| r.get(0)).unwrap();
+        let sources: i64 = conn.query_row("SELECT COUNT(*) FROM glossary_sources", [], |r| r.get(0)).unwrap();
+        assert_eq!((left, sources), (1, 0));
+        let bad: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
+        assert_eq!(bad, 0);
     }
 }

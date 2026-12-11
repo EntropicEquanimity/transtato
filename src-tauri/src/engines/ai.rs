@@ -3,7 +3,7 @@
 use std::future::Future;
 
 use super::prompt::{numbered, parse_numbered};
-use super::{EngineError, TranslateRequest};
+use super::{EngineError, GlossEntry, TranslateRequest};
 
 /// Roughly how much text one AI request carries.
 pub const AI_CHARS_PER_REQUEST: usize = 6000;
@@ -19,17 +19,30 @@ pub fn system_instruction(req: &TranslateRequest) -> String {
 
 Always use these translations for names and terms:");
         for g in &req.glossary {
-            out.push_str(&format!("
-{} → {}", g.source, g.target));
-            if !g.notes.is_empty() {
-                out.push_str(&format!(" ({})", g.notes));
-            }
-            if !g.gender.is_empty() {
-                out.push_str(&format!(" [{}]", g.gender));
-            }
+            out.push('\n');
+            out.push_str(&gloss_line(g));
         }
     }
     out
+}
+
+/// `源 (alias, alias) → English (also: X, Y) [gender] — notes`, leaving out empty parts.
+fn gloss_line(g: &GlossEntry) -> String {
+    let mut line = g.source.clone();
+    if !g.aliases.is_empty() {
+        line.push_str(&format!(" ({})", g.aliases.join(", ")));
+    }
+    line.push_str(&format!(" → {}", g.target));
+    if !g.other_targets.is_empty() {
+        line.push_str(&format!(" (also: {})", g.other_targets.join(", ")));
+    }
+    if !g.gender.is_empty() {
+        line.push_str(&format!(" [{}]", g.gender));
+    }
+    if !g.notes.is_empty() {
+        line.push_str(&format!(" — {}", g.notes));
+    }
+    line
 }
 
 /// The reply text, or a `BadResponse` when the model sent nothing.
@@ -79,12 +92,20 @@ mod tests {
     #[test]
     fn instruction_lists_glossary_lines() {
         let g = vec![
-            GlossEntry { source: "林凡".into(), target: "Lin Fan".into(), notes: "hero".into(), gender: "male".into() },
+            GlossEntry {
+                source: "林凡".into(),
+                aliases: vec!["凡凡".into(), "小凡".into()],
+                target: "Lin Fan".into(),
+                other_targets: vec!["Fan".into(), "Lin".into()],
+                notes: "hero".into(),
+                gender: "male".into(),
+                swap: true,
+            },
             GlossEntry { source: "魔教".into(), target: "Demon Sect".into(), ..Default::default() },
         ];
         let s = system_instruction(&req(g));
         assert!(s.contains("Always use these translations for names and terms:
-林凡 → Lin Fan (hero) [male]
+林凡 (凡凡, 小凡) → Lin Fan (also: Fan, Lin) [male] — hero
 魔教 → Demon Sect"));
         assert!(s.ends_with("Demon Sect"));
     }

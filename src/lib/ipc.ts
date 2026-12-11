@@ -199,40 +199,69 @@ export interface TranslationEvent {
   error?: { kind: TranslationErrorKind; message: string };
   /** Glossary source terms in this paragraph that the engine ignored. */
   glossaryMisses?: string[];
+  /** English targets swapped into the source that appear in the output. */
+  glossaryUsed?: string[];
 }
 
+export type GlossaryScope = "global" | "novel";
+export type SwapMode = "auto" | "on" | "off";
 export type GlossaryTerm = {
   id: number;
-  novelId: number;
-  source: string;
-  target: string;
-  notes: string;
+  scope: GlossaryScope;
+  novelId: number | null;
   category: string;
+  source: string;
+  aliases: string[];
+  target: string;
+  otherTargets: string[];
+  /** Every spelling plus its Simplified form, longest first. Use these for highlighting. */
+  forms: string[];
+  notes: string;
+  details: string;
+  chapters: string;
   gender: string;
   origin: "sheet" | "local";
+  swap: SwapMode;
+  swapsNow: boolean;
+  checks: string[];
+  overridesGlobal: boolean;
+  overridden: boolean;
 };
 export type GlossaryInfo = {
-  novelId: number;
+  novelId: number | null;
   sheetUrl: string;
   syncedAt: string | null;
   columns: string[];
+  layout: "standard" | "flat" | "sectioned" | null;
   terms: GlossaryTerm[];
+  globalTerms: GlossaryTerm[];
 };
-export type NewTerm = { source: string; target: string; notes: string; category: string; gender: string };
+/** `source` and `target` may hold " / "-separated alternatives. */
+export type NewTerm = {
+  category: string;
+  source: string;
+  target: string;
+  notes: string;
+  details: string;
+  chapters: string;
+  gender: string;
+};
 
-export function getGlossary(novelId: number): Promise<GlossaryInfo> {
+/** `novelId: null` is the global glossary. */
+export function getGlossary(novelId: number | null): Promise<GlossaryInfo> {
   return invoke("get_glossary", { novelId });
 }
-export function setGlossarySheet(novelId: number, url: string): Promise<GlossaryInfo> {
+export function setGlossarySheet(novelId: number | null, url: string): Promise<GlossaryInfo> {
   return invoke("set_glossary_sheet", { novelId, url });
 }
-export function syncGlossary(novelId: number): Promise<GlossaryInfo> {
+export function syncGlossary(novelId: number | null): Promise<GlossaryInfo> {
   return invoke("sync_glossary", { novelId });
 }
+/** Syncs the global glossary and this novel's, when they are stale. */
 export function syncGlossaryIfStale(novelId: number): Promise<void> {
   return invoke("sync_glossary_if_stale", { novelId });
 }
-export function addGlossaryTerm(novelId: number, term: NewTerm): Promise<GlossaryTerm> {
+export function addGlossaryTerm(novelId: number | null, term: NewTerm): Promise<GlossaryTerm> {
   return invoke("add_glossary_term", { novelId, term });
 }
 export function updateGlossaryTerm(id: number, term: NewTerm): Promise<GlossaryTerm> {
@@ -241,7 +270,14 @@ export function updateGlossaryTerm(id: number, term: NewTerm): Promise<GlossaryT
 export function deleteGlossaryTerm(id: number): Promise<void> {
   return invoke("delete_glossary_term", { id });
 }
-export function exportNewTerms(novelId: number): Promise<string> {
+export function setTermSwap(id: number, swap: SwapMode): Promise<GlossaryTerm> {
+  return invoke("set_term_swap", { id, swap });
+}
+/** `novelId: null` makes the term global. */
+export function moveGlossaryTerm(id: number, novelId: number | null): Promise<GlossaryTerm> {
+  return invoke("move_glossary_term", { id, novelId });
+}
+export function exportNewTerms(novelId: number | null): Promise<string> {
   return invoke("export_new_terms", { novelId });
 }
 

@@ -30,10 +30,16 @@ pub struct TranslateRequest {
 /// One glossary term as given to an AI engine's prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GlossEntry {
+    /// The first spelling.
     pub source: String,
+    /// The other spellings.
+    pub aliases: Vec<String>,
     pub target: String,
+    pub other_targets: Vec<String>,
     pub notes: String,
     pub gender: String,
+    /// Resolved rule: swapped into the source for non-AI engines.
+    pub swap: bool,
 }
 
 /// Per-engine settings handed to an engine. The key is never printed.

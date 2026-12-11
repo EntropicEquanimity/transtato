@@ -2,9 +2,9 @@ import type { GlossaryTerm } from "@/lib/ipc";
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** One pattern for every term source, longest first so 青云宗 wins over 青云. Null when there are no terms. */
-export function buildGlossaryPattern(terms: Pick<GlossaryTerm, "source">[]): RegExp | null {
-  const sources = [...new Set(terms.map((t) => t.source).filter((s) => s.length > 0))];
+/** One pattern for every spelling of every term, longest first so 青云宗 wins over 青云. Null when there are no forms. */
+export function buildGlossaryPattern(terms: Pick<GlossaryTerm, "forms">[]): RegExp | null {
+  const sources = [...new Set(terms.flatMap((t) => t.forms).filter((s) => s.length > 0))];
   if (sources.length === 0) return null;
   sources.sort((a, b) => b.length - a.length);
   return new RegExp(sources.map(escapeRe).join("|"), "g");

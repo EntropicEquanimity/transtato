@@ -7,7 +7,7 @@ export interface GlossaryHighlight {
   byTerm: Map<string, GlossaryTerm>;
 }
 
-/** Loads a novel's glossary (refreshing a stale sheet in the background) and compiles one highlight pattern. */
+/** Loads a novel's glossary (its terms plus the global ones it doesn't override), refreshing stale sheets in the background, and compiles one highlight pattern. */
 export function useGlossary(novelId: number | undefined): GlossaryHighlight {
   const [terms, setTerms] = useState<GlossaryTerm[]>([]);
 
@@ -18,7 +18,7 @@ export function useGlossary(novelId: number | undefined): GlossaryHighlight {
     const load = async () => {
       try {
         const info = await getGlossary(novelId);
-        if (live) setTerms(info.terms);
+        if (live) setTerms([...info.terms, ...info.globalTerms.filter((t) => !t.overridden)]);
       } catch {
         /* highlighting is optional */
       }
@@ -37,8 +37,9 @@ export function useGlossary(novelId: number | undefined): GlossaryHighlight {
     };
   }, [novelId]);
 
-  return useMemo(
-    () => ({ pattern: buildGlossaryPattern(terms), byTerm: new Map(terms.map((t) => [t.source, t])) }),
-    [terms]
-  );
+  return useMemo(() => {
+    const byTerm = new Map<string, GlossaryTerm>();
+    for (const t of terms) for (const f of t.forms) if (!byTerm.has(f)) byTerm.set(f, t);
+    return { pattern: buildGlossaryPattern(terms), byTerm };
+  }, [terms]);
 }

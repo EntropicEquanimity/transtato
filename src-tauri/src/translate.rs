@@ -8,7 +8,7 @@ use crate::db::Db;
 use crate::engines::langs::Lang;
 use crate::engines::manage::engine_config;
 use crate::engines::registry::Registry;
-use crate::engines::{pack_by_len, Engine, EngineError, GlossEntry, TranslateRequest};
+use crate::engines::{pack_by_len, Engine, EngineError, TranslateRequest};
 use crate::glossary;
 use crate::error::{AppError, AppResult};
 
@@ -30,6 +30,9 @@ pub struct TranslationEvent {
     /// Sources of glossary terms in the paragraph whose English is missing from the output.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub glossary_misses: Vec<String>,
+    /// Targets of terms swapped into this paragraph's source that appear in the output.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub glossary_used: Vec<String>,
 }
 
 type Emit<'a> = &'a (dyn Fn(TranslationEvent) + Send + Sync);
@@ -130,25 +133,40 @@ fn error_event(engine_id: &str, paragraph_id: i64, err: &EngineError) -> Transla
         text: None,
         error: Some(EventError { kind: err.kind().to_string(), message: err.message() }),
         glossary_misses: Vec::new(),
+        glossary_used: Vec::new(),
     }
 }
 
-fn text_event(engine_id: &str, paragraph_id: i64, text: String, glossary_misses: Vec<String>) -> TranslationEvent {
-    TranslationEvent { engine_id: engine_id.to_string(), paragraph_id, text: Some(text), error: None, glossary_misses }
+fn text_event(
+    engine_id: &str,
+    paragraph_id: i64,
+    text: String,
+    glossary_misses: Vec<String>,
+    glossary_used: Vec<String>,
+) -> TranslationEvent {
+    TranslationEvent {
+        engine_id: engine_id.to_string(),
+        paragraph_id,
+        text: Some(text),
+        error: None,
+        glossary_misses,
+        glossary_used,
+    }
 }
 
 /// A paragraph's glossary context: the terms found in its text and their hash.
 struct ParaGloss<'a> {
-    terms: Vec<&'a GlossEntry>,
+    matched: glossary::Matched<'a>,
     hash: String,
 }
 
 /// The glossary of each novel in the run, loaded once. A failed load means no glossary.
-fn load_glossaries(db: &Db, paras: &[Para]) -> HashMap<i64, Vec<GlossEntry>> {
+fn load_glossaries(db: &Db, paras: &[Para]) -> HashMap<i64, glossary::Glossary> {
     let mut map = HashMap::new();
     for p in paras {
-        map.entry(p.novel_id)
-            .or_insert_with(|| db.with(|c| glossary::load_entries(c, p.novel_id)).unwrap_or_default());
+        map.entry(p.novel_id).or_insert_with(|| {
+            db.with(|c| glossary::load_glossary(c, p.novel_id)).unwrap_or_else(|_| glossary::Glossary::empty())
+        });
     }
     map
 }
@@ -157,10 +175,11 @@ async fn run_engine(
     db: &Db,
     engine: Arc<dyn Engine>,
     paras: &[Para],
-    glossaries: &HashMap<i64, Vec<GlossEntry>>,
+    glossaries: &HashMap<i64, glossary::Glossary>,
     emit: Emit<'_>,
 ) {
     let id = engine.id();
+    let ai = engine.is_ai();
     let fail_all = |from: &[&Para], err: &EngineError| {
         for p in from {
             emit(error_event(id, p.id, err));
@@ -170,14 +189,19 @@ async fn run_engine(
     let ctx: HashMap<i64, ParaGloss> = paras
         .iter()
         .map(|p| {
-            let terms = glossaries.get(&p.novel_id).map(|g| glossary::relevant(g, &p.text)).unwrap_or_default();
-            let hash = glossary::gloss_hash(&terms);
-            (p.id, ParaGloss { terms, hash })
+            let matched = match glossaries.get(&p.novel_id) {
+                Some(g) => glossary::find(g, &p.text),
+                None => glossary::Matched::none(),
+            };
+            let hash = glossary::gloss_hash(&matched, ai);
+            (p.id, ParaGloss { matched, hash })
         })
         .collect();
     let ok_event = |pid: i64, text: String| {
-        let misses = glossary::misses(&text, &ctx[&pid].terms);
-        text_event(id, pid, text, misses)
+        let m = &ctx[&pid].matched;
+        let misses = glossary::misses(&text, &m.terms);
+        let used = if ai { Vec::new() } else { glossary::used(&text, m) };
+        text_event(id, pid, text, misses, used)
     };
 
     let all_ids: Vec<i64> = paras.iter().map(|p| p.id).collect();
@@ -229,15 +253,18 @@ async fn run_engine(
         .collect();
 
     while let Some((lang, ch)) = queue.pop_front() {
-        let ai = engine.is_ai();
         let req = TranslateRequest {
             source: lang,
             target: Lang::En,
             paragraphs: ch
                 .iter()
-                .map(|p| if ai { p.text.clone() } else { glossary::substitute(&p.text, &ctx[&p.id].terms) })
+                .map(|p| if ai { p.text.clone() } else { glossary::substitute(&ctx[&p.id].matched) })
                 .collect(),
-            glossary: if ai { glossary::union(&ch.iter().map(|p| &ctx[&p.id].terms).collect::<Vec<_>>()) } else { Vec::new() },
+            glossary: if ai {
+                glossary::union(&ch.iter().map(|p| &ctx[&p.id].matched.terms).collect::<Vec<_>>())
+            } else {
+                Vec::new()
+            },
         };
         let result = match engine.translate(&req, &cfg).await {
             Ok(out) if out.len() == ch.len() => Ok(out),
@@ -464,6 +491,79 @@ mod tests {
         // ...and the result is cached again.
         run(&db, &reg, &ids, &["a"]).await;
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn swapped_terms_are_reported_as_used_and_other_targets_count() {
+        let db = Db::open_in_memory().unwrap();
+        let ids = seed(&db, &["林凡说".to_string(), "魔教来了".to_string()]);
+        add_terms(&db, &[("林凡", "Lin Fan"), ("魔教", "Demon Sect")]);
+        db.with(|c| Ok(c.execute("UPDATE glossary_terms SET other_targets = '[\"Evil Sect\"]' WHERE source = '魔教'", [])?))
+            .unwrap();
+        let (e, _) = mock("a", 1000, false);
+        let reg = Registry::new(vec![e]);
+        let events = run(&db, &reg, &ids, &["a"]).await;
+        // 林凡 swaps (auto); 魔教 has another option so auto doesn't swap it, and the engine ignores it.
+        assert_eq!(events[0].text.as_deref(), Some("T:Lin Fan说"));
+        assert_eq!(events[0].glossary_used, vec!["Lin Fan".to_string()]);
+        assert_eq!(events[1].text.as_deref(), Some("T:魔教来了"));
+        assert_eq!(events[1].glossary_misses, vec!["魔教".to_string()]);
+        assert!(events[1].glossary_used.is_empty());
+        assert_eq!(serde_json::to_value(&events[0]).unwrap()["glossaryUsed"][0], "Lin Fan");
+        assert!(serde_json::to_value(&events[1]).unwrap().get("glossaryUsed").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_other_target_in_the_output_is_not_a_miss() {
+        let db = Db::open_in_memory().unwrap();
+        let ids = seed(&db, &["魔教 Evil Sect".to_string()]);
+        add_terms(&db, &[("魔教", "Demon Sect")]);
+        db.with(|c| Ok(c.execute("UPDATE glossary_terms SET other_targets = '[\"Evil Sect\"]'", [])?)).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let e: Arc<dyn Engine> = Arc::new(MockEngine {
+            id: "ai", limit: 1000, calls, fail: false, merge_multi: false, fail_on: None, needs_key: false, ai: true,
+        });
+        let reg = Registry::new(vec![e]);
+        let events = run(&db, &reg, &ids, &["ai"]).await;
+        assert!(events[0].glossary_misses.is_empty());
+        assert!(events[0].glossary_used.is_empty());
+    }
+
+    #[tokio::test]
+    async fn glossary_swap_setting_turns_substitution_off_and_changes_the_cache() {
+        let db = Db::open_in_memory().unwrap();
+        let ids = seed(&db, &["林凡说".to_string()]);
+        add_terms(&db, &[("林凡", "Lin Fan")]);
+        let (e, calls) = mock("a", 1000, false);
+        let reg = Registry::new(vec![e]);
+        assert_eq!(run(&db, &reg, &ids, &["a"]).await[0].text.as_deref(), Some("T:Lin Fan说"));
+        db.with(|c| crate::db::settings::set(c, "glossarySwap", &serde_json::json!(false))).unwrap();
+        let off = run(&db, &reg, &ids, &["a"]).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 2, "the setting changes the cache hash");
+        assert_eq!(off[0].text.as_deref(), Some("T:林凡说"));
+        assert_eq!(off[0].glossary_misses, vec!["林凡".to_string()]);
+        assert!(off[0].glossary_used.is_empty());
+        // The AI prompt still lists the terms.
+        let ai_calls = Arc::new(AtomicUsize::new(0));
+        let ai: Arc<dyn Engine> = Arc::new(MockEngine {
+            id: "ai", limit: 1000, calls: ai_calls, fail: false, merge_multi: false, fail_on: None, needs_key: false, ai: true,
+        });
+        let reg = Registry::new(vec![ai]);
+        let ev = run(&db, &reg, &ids, &["ai"]).await;
+        assert_eq!(ev[0].glossary_misses, vec!["林凡".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn global_terms_apply_to_every_novel() {
+        let db = Db::open_in_memory().unwrap();
+        let ids = seed(&db, &["他有系统".to_string()]);
+        db.with(|c| {
+            Ok(c.execute("INSERT INTO glossary_terms (novel_id, source, target, origin) VALUES (NULL, '系统', 'System', 'local')", [])?)
+        })
+        .unwrap();
+        let (e, _) = mock("a", 1000, false);
+        let reg = Registry::new(vec![e]);
+        assert_eq!(run(&db, &reg, &ids, &["a"]).await[0].text.as_deref(), Some("T:他有System"));
     }
 
     #[tokio::test]

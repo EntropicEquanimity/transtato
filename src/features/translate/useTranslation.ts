@@ -4,6 +4,7 @@ import { onTranslation, translate, type TranslationEvent } from "@/lib/ipc";
 export interface Result {
   text?: string;
   glossaryMisses?: string[];
+  glossaryUsed?: string[];
   error?: { kind: string; message: string };
 }
 /** results[engineId][paragraphId] */
@@ -32,7 +33,11 @@ export function useTranslation() {
             ...next[e.engineId],
             [e.paragraphId]: e.error
               ? { error: e.error }
-              : { text: e.text ?? "", ...(e.glossaryMisses?.length ? { glossaryMisses: e.glossaryMisses } : {}) },
+              : {
+                  text: e.text ?? "",
+                  ...(e.glossaryMisses?.length ? { glossaryMisses: e.glossaryMisses } : {}),
+                  ...(e.glossaryUsed?.length ? { glossaryUsed: e.glossaryUsed } : {}),
+                },
           };
         }
         return next;

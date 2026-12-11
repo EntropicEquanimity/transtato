@@ -1,6 +1,6 @@
 import { buildGlossaryPattern, splitByGlossary } from "./highlight";
 
-const t = (...sources: string[]) => sources.map((source) => ({ source }));
+const t = (...forms: string[]) => forms.map((f) => ({ forms: [f] }));
 
 describe("glossary highlighting", () => {
   it("returns null without terms", () => {
@@ -26,6 +26,11 @@ describe("glossary highlighting", () => {
   it("escapes regex characters", () => {
     const p = buildGlossaryPattern(t("a.b", "(x)+"));
     expect(splitByGlossary("a.b axb (x)+", p).filter((s) => s.term).map((s) => s.text)).toEqual(["a.b", "(x)+"]);
+  });
+
+  it("highlights every form of a term, Traditional and Simplified", () => {
+    const p = buildGlossaryPattern([{ forms: ["青雲宗", "青云宗"] }]);
+    expect(splitByGlossary("青雲宗和青云宗", p).filter((s) => s.term).map((s) => s.text)).toEqual(["青雲宗", "青云宗"]);
   });
 
   it("is reusable across calls", () => {

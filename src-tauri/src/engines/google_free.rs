@@ -11,6 +11,10 @@ use async_trait::async_trait;
 use super::http;
 use super::{pack_by_len, Engine, EngineConfig, EngineError, TranslateRequest};
 
+#[cfg(not(test))]
+const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
+#[cfg(test)]
+const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(1);
 const DEFAULT_BASE: &str = "https://translate.googleapis.com";
 const GROUP_LIMIT: usize = 4500;
 
@@ -75,22 +79,29 @@ async fn call(base: &str, req: &TranslateRequest, text: &str) -> Result<String, 
         req.target.google_code()
     );
     let body = http::form_body(&[("q", text)]);
-    let rb = http::client()
-        .post(url)
-        .header("content-type", "application/x-www-form-urlencoded;charset=UTF-8")
-        .body(body);
-    let (status, body) = http::send_raw(rb).await?;
-    if status == 429 || status == 403 {
-        return Err(EngineError::Blocked);
+    // Google sometimes refuses the first request of a session with a 429 "Sorry" page
+    // and accepts the same request a moment later, so a block is retried once.
+    for attempt in 0..2 {
+        let rb = http::client()
+            .post(&url)
+            .header("content-type", "application/x-www-form-urlencoded;charset=UTF-8")
+            .body(body.clone());
+        let (status, reply) = http::send_raw(rb).await?;
+        // A captcha or "unusual traffic" page comes back as HTML with a 200.
+        let blocked = status == 429 || status == 403 || (status == 200 && !reply.trim_start().starts_with('['));
+        if blocked {
+            if attempt == 0 {
+                tokio::time::sleep(RETRY_DELAY).await;
+                continue;
+            }
+            return Err(EngineError::Blocked);
+        }
+        if let Some(e) = http::status_error(status, &reply) {
+            return Err(e);
+        }
+        return parse(&reply);
     }
-    if let Some(e) = http::status_error(status, &body) {
-        return Err(e);
-    }
-    // A captcha or "unusual traffic" page comes back as HTML with a 200.
-    if !body.trim_start().starts_with('[') {
-        return Err(EngineError::Blocked);
-    }
-    parse(&body)
+    Err(EngineError::Blocked)
 }
 
 fn parse(body: &str) -> Result<String, EngineError> {
@@ -155,6 +166,18 @@ mod tests {
         Mock::given(method("POST")).respond_with(ResponseTemplate::new(429)).mount(&server).await;
         let err = GoogleFree.translate(&req(&["一"]), &cfg(&server)).await.unwrap_err();
         assert_eq!(err, EngineError::Blocked);
+    }
+
+    #[tokio::test]
+    async fn google_free_retries_one_block() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST")).respond_with(ResponseTemplate::new(429)).up_to_n_times(1).mount(&server).await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([[["One", "一"]]])))
+            .mount(&server)
+            .await;
+        let out = GoogleFree.translate(&req(&["一"]), &cfg(&server)).await.unwrap();
+        assert_eq!(out, vec!["One".to_string()]);
     }
 
     #[tokio::test]

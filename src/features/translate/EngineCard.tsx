@@ -1,6 +1,8 @@
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import type { EngineInfo } from "@/lib/ipc";
 import type { Segment } from "@/lib/diff";
+import { splitByGlossary } from "@/features/glossary/highlight";
 
 export interface CardError {
   kind: string;
@@ -16,12 +18,20 @@ const friendly: Record<string, (n: string) => string> = {
   badResponse: (n) => `${n} sent back something unexpected.`,
 };
 
+/** Case-insensitive pattern over the swapped-in targets, longest first. */
+function buildUsedPattern(used: string[]): RegExp | null {
+  const list = [...new Set(used.filter((u) => u.length > 0))].sort((a, b) => b.length - a.length);
+  if (list.length === 0) return null;
+  return new RegExp(list.map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
+}
+
 export default function EngineCard({
   engine,
   segments,
   loading,
   error,
   misses = [],
+  used = [],
   onUse,
 }: {
   engine: EngineInfo;
@@ -30,9 +40,26 @@ export default function EngineCard({
   error: CardError | null;
   /** Glossary terms this engine ignored. */
   misses?: string[];
+  /** English targets swapped in from the glossary; underlined in the output. */
+  used?: string[];
   onUse: () => void;
 }) {
   const navigate = useNavigate();
+  const usedPattern = useMemo(() => buildUsedPattern(used), [used]);
+  const runs = (text: string) =>
+    splitByGlossary(text, usedPattern).map((r, i) =>
+      r.term ? (
+        <span
+          key={i}
+          title="From your glossary"
+          className="underline decoration-dotted decoration-[var(--tt-muted)] underline-offset-2"
+        >
+          {r.text}
+        </span>
+      ) : (
+        r.text
+      )
+    );
   const hasText = !!segments && segments.some((s) => s.text.length > 0);
   const googleBlocked = engine.id === "google_free" && error?.kind === "blocked";
   const message = googleBlocked
@@ -73,10 +100,10 @@ export default function EngineCard({
                 className="rounded-[3px] px-[2px]"
                 style={{ background: "color-mix(in srgb, var(--tt-accent) 22%, transparent)", color: "var(--tt-ink)" }}
               >
-                {s.text}
+                {runs(s.text)}
               </mark>
             ) : (
-              <span key={i}>{s.text}</span>
+              <span key={i}>{runs(s.text)}</span>
             )
           )}
         </p>
