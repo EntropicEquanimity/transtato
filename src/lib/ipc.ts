@@ -363,6 +363,8 @@ export function setBrowserTop(top: number, left: number): Promise<void> {
 export interface ToastPayload<T = unknown> {
   toast: T;
   theme: string;
+  /** The Button colour override (CSS variable name to value), if one is set. */
+  accent?: Record<string, string>;
 }
 /** A button pressed in the pop-up webview, passed back to the Browse page. */
 export type ToastAction = { kind: "close" } | { kind: "translate"; chapterId: number };

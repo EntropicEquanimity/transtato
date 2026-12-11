@@ -124,8 +124,14 @@ export default function BrowsePage() {
   // Show the pop-up over the page (its own native view), or hide it.
   useEffect(() => {
     if (toast) {
-      const theme = document.documentElement.dataset.theme ?? "dark";
-      sendToast(() => toastShow({ toast, theme }));
+      const root = document.documentElement;
+      const theme = root.dataset.theme ?? "dark";
+      const accent: Record<string, string> = {};
+      for (const k of ["--tt-accent", "--tt-onAccent", "--tt-ink"]) {
+        const v = root.style.getPropertyValue(k);
+        if (v) accent[k] = v;
+      }
+      sendToast(() => toastShow({ toast, theme, accent }));
     } else {
       sendToast(toastHide);
     }

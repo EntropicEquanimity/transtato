@@ -114,7 +114,7 @@ export default function GrabToast({
     >
       <div className="flex items-center gap-[8px]">
         <Badge ok={ok} />
-        <span className="font-semibold">{heading}</span>
+        <span className="font-semibold text-[var(--tt-text)]">{heading}</span>
         <button
           type="button"
           onClick={onClose}

@@ -90,7 +90,7 @@ describe("BrowsePage pop-up", () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Grab" }));
     await waitFor(() =>
-      expect(ipc.toastShow).toHaveBeenCalledWith({ toast: savedToast, theme: "green" }),
+      expect(ipc.toastShow).toHaveBeenCalledWith({ toast: savedToast, theme: "green", accent: {} }),
     );
     for (const call of vi.mocked(ipc.setBrowserTop).mock.calls) expect(call).toHaveLength(2);
     // The card itself is no longer drawn in the main webview.

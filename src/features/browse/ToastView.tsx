@@ -40,9 +40,14 @@ export default function ToastView() {
   }, []);
 
   const theme = payload?.theme;
+  const accent = JSON.stringify(payload?.accent ?? {});
   useEffect(() => {
     if (theme && theme in palettes) applyTheme(theme as ThemeName);
-  }, [theme]);
+    // The Button colour setting overrides the scheme's accent (sent from the main window).
+    for (const [k, v] of Object.entries(JSON.parse(accent) as Record<string, string>)) {
+      document.documentElement.style.setProperty(k, v);
+    }
+  }, [theme, accent]);
 
   const toast = payload?.toast ?? null;
   useLayoutEffect(() => {
