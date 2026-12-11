@@ -1,5 +1,7 @@
 # Narration runtime research (Task 23, step 1)
 
+> **Update 2026-12-11:** the shipped design no longer runs `sherpa-onnx-offline-tts.exe`. On Windows the exe receives its text argument in the ANSI code page, so CJK text arrived as `????` and produced silence. Narration now loads `lib/sherpa-onnx-c-api.dll` from the same downloaded runtime with `libloading` (`src-tauri/src/narration/engine.rs`), passes UTF-8 text, and keeps one voice loaded between calls. Verified with the ignored `live_narration` test for the Chaowen voice. Supertonic (ja/ko) is not yet tested live; its language goes in the generation config's `extra` JSON (`{"lang":"ko"}`), which is unconfirmed.
+
 Written 2026-12-11. Facts below come from the sources listed at the end. Numbers marked (est.) are my estimates, not measured; nothing was downloaded or built.
 
 ## Recommendation

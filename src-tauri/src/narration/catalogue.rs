@@ -8,7 +8,7 @@ pub const UNPINNED_SHA256: &str = "UNPINNED-no-checksum-published";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoiceKind {
-    /// A Piper / VITS model: `--vits-model`, `--vits-tokens`, optional `--vits-data-dir`.
+    /// A Piper / VITS model: one `.onnx`, `tokens.txt`, optional `lexicon.txt`, rule FSTs.
     PiperVits,
     /// Supertonic 3: four onnx files plus `tts.json`, `unicode_indexer.bin`, `voice.bin`.
     Supertonic,
@@ -39,7 +39,8 @@ pub const RUNTIME: Archive = Archive {
     size_bytes: 28_718_737,
 };
 
-pub const RUNTIME_EXE: &str = "sherpa-onnx-offline-tts.exe";
+/// The C API library in the runtime archive (`lib/`), loaded at runtime for in-process synthesis.
+pub const RUNTIME_DLL: &str = "sherpa-onnx-c-api.dll";
 
 pub const VOICES: &[VoiceDef] = &[
     VoiceDef {

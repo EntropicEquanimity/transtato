@@ -5094,6 +5094,7 @@ dependencies = [
  "futures-util",
  "glob",
  "keyring",
+ "libloading",
  "reqwest",
  "rusqlite",
  "rusqlite_migration",

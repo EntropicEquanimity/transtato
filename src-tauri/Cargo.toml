@@ -41,11 +41,13 @@ url = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 semver = "1"
-# On-demand narration voices: sha256 check, .tar.bz2 unpack (pure Rust), Traditional to Simplified.
+# On-demand narration voices: sha256 check, .tar.bz2 unpack (pure Rust), Traditional to Simplified,
+# and loading the downloaded sherpa-onnx C API DLL at runtime (never linked at build time).
 sha2 = "0.10"
 tar = "0.4"
 bzip2 = "0.6"
 ferrous-opencc = { version = "0.4", default-features = false, features = ["t2s-conversion"] }
+libloading = "0.9"
 
 # Muting the browser webview and closing sign-in popups (WebView2).
 [target.'cfg(windows)'.dependencies]
