@@ -8,7 +8,8 @@ use crate::db::Db;
 use crate::engines::langs::Lang;
 use crate::engines::manage::engine_config;
 use crate::engines::registry::Registry;
-use crate::engines::{pack_by_len, Engine, EngineError, TranslateRequest};
+use crate::engines::{pack_by_len, Engine, EngineError, GlossEntry, TranslateRequest};
+use crate::glossary;
 use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -26,6 +27,9 @@ pub struct TranslationEvent {
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<EventError>,
+    /// Sources of glossary terms in the paragraph whose English is missing from the output.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub glossary_misses: Vec<String>,
 }
 
 type Emit<'a> = &'a (dyn Fn(TranslationEvent) + Send + Sync);
@@ -33,7 +37,6 @@ type Emit<'a> = &'a (dyn Fn(TranslationEvent) + Send + Sync);
 struct Para {
     id: i64,
     /// The novel this paragraph belongs to.
-    #[allow(dead_code)]
     novel_id: i64,
     text: String,
     lang: Option<Lang>,
@@ -74,35 +77,36 @@ fn load_paragraphs(db: &Db, ids: &[i64]) -> AppResult<Vec<Para>> {
     })
 }
 
-fn load_cached(db: &Db, engine_id: &str, ids: &[i64]) -> AppResult<HashMap<i64, String>> {
+/// Cached (text, gloss hash) per paragraph.
+fn load_cached(db: &Db, engine_id: &str, ids: &[i64]) -> AppResult<HashMap<i64, (String, String)>> {
     db.with(|conn| {
         let mut map = HashMap::new();
         for batch in ids.chunks(IN_BATCH) {
             let sql = format!(
-                "SELECT paragraph_id, text FROM engine_results WHERE engine_id = ?1 AND paragraph_id IN ({})",
+                "SELECT paragraph_id, text, gloss FROM engine_results WHERE engine_id = ?1 AND paragraph_id IN ({})",
                 (2..batch.len() + 2).map(|i| format!("?{i}")).collect::<Vec<_>>().join(",")
             );
             let mut stmt = conn.prepare(&sql)?;
             let params: Vec<&dyn rusqlite::ToSql> =
                 std::iter::once(&engine_id as &dyn rusqlite::ToSql).chain(batch.iter().map(|i| i as &dyn rusqlite::ToSql)).collect();
-            let rows = stmt.query_map(params.as_slice(), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            let rows = stmt.query_map(params.as_slice(), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
             for row in rows {
-                let (id, text) = row?;
-                map.insert(id, text);
+                let (id, text, gloss) = row?;
+                map.insert(id, (text, gloss));
             }
         }
         Ok(map)
     })
 }
 
-fn store_results(db: &Db, engine_id: &str, rows: &[(i64, &str)], chars: i64) -> AppResult<()> {
+fn store_results(db: &Db, engine_id: &str, rows: &[(i64, &str, &str)], chars: i64) -> AppResult<()> {
     db.with(|conn| {
         let tx = conn.transaction()?;
-        for (id, text) in rows {
+        for (id, text, gloss) in rows {
             tx.execute(
-                "INSERT INTO engine_results (paragraph_id, engine_id, text) VALUES (?1, ?2, ?3) \
-                 ON CONFLICT(paragraph_id, engine_id) DO UPDATE SET text = ?3, created_at = datetime('now')",
-                rusqlite::params![id, engine_id, text],
+                "INSERT INTO engine_results (paragraph_id, engine_id, text, gloss) VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT(paragraph_id, engine_id) DO UPDATE SET text = ?3, gloss = ?4, created_at = datetime('now')",
+                rusqlite::params![id, engine_id, text, gloss],
             )?;
         }
         crate::usage::add(&tx, engine_id, chars, &crate::usage::current_month())?;
@@ -125,19 +129,55 @@ fn error_event(engine_id: &str, paragraph_id: i64, err: &EngineError) -> Transla
         paragraph_id,
         text: None,
         error: Some(EventError { kind: err.kind().to_string(), message: err.message() }),
+        glossary_misses: Vec::new(),
     }
 }
 
-fn text_event(engine_id: &str, paragraph_id: i64, text: String) -> TranslationEvent {
-    TranslationEvent { engine_id: engine_id.to_string(), paragraph_id, text: Some(text), error: None }
+fn text_event(engine_id: &str, paragraph_id: i64, text: String, glossary_misses: Vec<String>) -> TranslationEvent {
+    TranslationEvent { engine_id: engine_id.to_string(), paragraph_id, text: Some(text), error: None, glossary_misses }
 }
 
-async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit<'_>) {
+/// A paragraph's glossary context: the terms found in its text and their hash.
+struct ParaGloss<'a> {
+    terms: Vec<&'a GlossEntry>,
+    hash: String,
+}
+
+/// The glossary of each novel in the run, loaded once. A failed load means no glossary.
+fn load_glossaries(db: &Db, paras: &[Para]) -> HashMap<i64, Vec<GlossEntry>> {
+    let mut map = HashMap::new();
+    for p in paras {
+        map.entry(p.novel_id)
+            .or_insert_with(|| db.with(|c| glossary::load_entries(c, p.novel_id)).unwrap_or_default());
+    }
+    map
+}
+
+async fn run_engine(
+    db: &Db,
+    engine: Arc<dyn Engine>,
+    paras: &[Para],
+    glossaries: &HashMap<i64, Vec<GlossEntry>>,
+    emit: Emit<'_>,
+) {
     let id = engine.id();
     let fail_all = |from: &[&Para], err: &EngineError| {
         for p in from {
             emit(error_event(id, p.id, err));
         }
+    };
+
+    let ctx: HashMap<i64, ParaGloss> = paras
+        .iter()
+        .map(|p| {
+            let terms = glossaries.get(&p.novel_id).map(|g| glossary::relevant(g, &p.text)).unwrap_or_default();
+            let hash = glossary::gloss_hash(&terms);
+            (p.id, ParaGloss { terms, hash })
+        })
+        .collect();
+    let ok_event = |pid: i64, text: String| {
+        let misses = glossary::misses(&text, &ctx[&pid].terms);
+        text_event(id, pid, text, misses)
     };
 
     let all_ids: Vec<i64> = paras.iter().map(|p| p.id).collect();
@@ -152,10 +192,10 @@ async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit
 
     let mut pending: Vec<&Para> = Vec::new();
     for p in paras {
-        if let Some(t) = cached.get(&p.id) {
-            emit(text_event(id, p.id, t.clone()));
+        if let Some((t, _)) = cached.get(&p.id).filter(|(_, g)| *g == ctx[&p.id].hash) {
+            emit(ok_event(p.id, t.clone()));
         } else if p.text.trim().is_empty() {
-            emit(text_event(id, p.id, String::new()));
+            emit(ok_event(p.id, String::new()));
         } else if p.lang.is_none() {
             emit(error_event(id, p.id, &EngineError::BadResponse("unknown source language".into())));
         } else {
@@ -189,10 +229,15 @@ async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit
         .collect();
 
     while let Some((lang, ch)) = queue.pop_front() {
+        let ai = engine.is_ai();
         let req = TranslateRequest {
             source: lang,
             target: Lang::En,
-            paragraphs: ch.iter().map(|p| p.text.clone()).collect(),
+            paragraphs: ch
+                .iter()
+                .map(|p| if ai { p.text.clone() } else { glossary::substitute(&p.text, &ctx[&p.id].terms) })
+                .collect(),
+            glossary: if ai { glossary::union(&ch.iter().map(|p| &ctx[&p.id].terms).collect::<Vec<_>>()) } else { Vec::new() },
         };
         let result = match engine.translate(&req, &cfg).await {
             Ok(out) if out.len() == ch.len() => Ok(out),
@@ -209,14 +254,15 @@ async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit
         };
         match result {
             Ok(out) => {
-                let rows: Vec<(i64, &str)> = ch.iter().map(|p| p.id).zip(out.iter().map(|s| s.as_str())).collect();
+                let rows: Vec<(i64, &str, &str)> =
+                    ch.iter().zip(&out).map(|(p, s)| (p.id, s.as_str(), ctx[&p.id].hash.as_str())).collect();
                 let chars: i64 = ch.iter().map(|p| p.text.chars().count() as i64).sum();
                 if let Err(e) = store_results(db, id, &rows, chars) {
                     fail_all(&ch, &EngineError::Network(e.to_string()));
                     return;
                 }
-                for (pid, text) in rows {
-                    emit(text_event(id, pid, text.to_string()));
+                for (pid, text, _) in rows {
+                    emit(ok_event(pid, text.to_string()));
                 }
             }
             Err(err) => {
@@ -252,6 +298,7 @@ pub async fn run_translate(
             return;
         }
     };
+    let glossaries = load_glossaries(db, &paras);
     let jobs = engine_ids.iter().filter_map(|eid| {
         let Some(engine) = registry.get(eid) else {
             for p in &paras {
@@ -259,8 +306,8 @@ pub async fn run_translate(
             }
             return None;
         };
-        let paras = &paras;
-        Some(run_engine(db, engine, paras, emit))
+        let (paras, glossaries) = (&paras, &glossaries);
+        Some(run_engine(db, engine, paras, glossaries, emit))
     });
     futures_util::future::join_all(jobs).await;
 }
@@ -303,6 +350,7 @@ mod tests {
         /// Fails with RateLimited when a single-paragraph request contains this text.
         fail_on: Option<&'static str>,
         needs_key: bool,
+        ai: bool,
     }
 
     #[async_trait]
@@ -310,6 +358,7 @@ mod tests {
         fn id(&self) -> &'static str { self.id }
         fn display_name(&self) -> &'static str { "Mock" }
         fn needs_key(&self) -> bool { self.needs_key }
+        fn is_ai(&self) -> bool { self.ai }
         fn max_chars_per_request(&self) -> usize { self.limit }
         async fn translate(&self, req: &TranslateRequest, _cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
@@ -327,13 +376,13 @@ mod tests {
 
     fn mock(id: &'static str, limit: usize, fail: bool) -> (Arc<dyn Engine>, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
-        let e = MockEngine { id, limit, calls: calls.clone(), fail, merge_multi: false, fail_on: None, needs_key: false };
+        let e = MockEngine { id, limit, calls: calls.clone(), fail, merge_multi: false, fail_on: None, needs_key: false, ai: false };
         (Arc::new(e), calls)
     }
 
     fn mock_with(id: &'static str, limit: usize, merge_multi: bool, fail_on: Option<&'static str>) -> Arc<dyn Engine> {
         let calls = Arc::new(AtomicUsize::new(0));
-        Arc::new(MockEngine { id, limit, calls, fail: false, merge_multi, fail_on, needs_key: false })
+        Arc::new(MockEngine { id, limit, calls, fail: false, merge_multi, fail_on, needs_key: false, ai: false })
     }
 
     fn seed(db: &Db, texts: &[String]) -> Vec<i64> {
@@ -373,6 +422,71 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(first, second);
         assert_eq!(second[0].text.as_deref(), Some("T:你好"));
+    }
+
+    fn add_terms(db: &Db, terms: &[(&str, &str)]) {
+        db.with(|c| {
+            for (s, t) in terms {
+                c.execute(
+                    "INSERT INTO glossary_terms (novel_id, source, target, origin) VALUES (1, ?1, ?2, 'sheet')",
+                    rusqlite::params![s, t],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn plain_engine_gets_terms_substituted_and_cache_follows_relevant_terms() {
+        let db = Db::open_in_memory().unwrap();
+        let ids = seed(&db, &["林凡说".to_string(), "天气好".to_string()]);
+        add_terms(&db, &[("林凡", "Lin Fan")]);
+        let (e, calls) = mock("a", 1000, false);
+        let reg = Registry::new(vec![e]);
+        let first = run(&db, &reg, &ids, &["a"]).await;
+        assert_eq!(first[0].text.as_deref(), Some("T:Lin Fan说"));
+        assert_eq!(first[1].text.as_deref(), Some("T:天气好"));
+        assert!(first.iter().all(|e| e.glossary_misses.is_empty()));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // An unrelated term changes nothing.
+        add_terms(&db, &[("魔教", "Demon Sect")]);
+        run(&db, &reg, &ids, &["a"]).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // A relevant term re-translates only the paragraph that contains it.
+        db.with(|c| Ok(c.execute("UPDATE glossary_terms SET target = 'Lin Fen' WHERE source = '林凡'", [])?)).unwrap();
+        let third = run(&db, &reg, &ids, &["a"]).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        let changed = third.iter().find(|e| e.paragraph_id == ids[0]).unwrap();
+        assert_eq!(changed.text.as_deref(), Some("T:Lin Fen说"));
+        // ...and the result is cached again.
+        run(&db, &reg, &ids, &["a"]).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn ai_engine_gets_terms_in_request_and_ignored_terms_are_flagged() {
+        let db = Db::open_in_memory().unwrap();
+        let ids = seed(&db, &["林凡说".to_string(), "天气好".to_string()]);
+        add_terms(&db, &[("林凡", "Lin Fan")]);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let e: Arc<dyn Engine> = Arc::new(MockEngine {
+            id: "ai", limit: 1000, calls, fail: false, merge_multi: false, fail_on: None, needs_key: false, ai: true,
+        });
+        let reg = Registry::new(vec![e]);
+        let events = run(&db, &reg, &ids, &["ai"]).await;
+        // The mock ignores the glossary, so the paragraph text is unchanged and the term is missed.
+        assert_eq!(events[0].text.as_deref(), Some("T:林凡说"));
+        assert_eq!(events[0].glossary_misses, vec!["林凡".to_string()]);
+        assert!(events[1].glossary_misses.is_empty());
+        // Cached results carry the flag too.
+        let again = run(&db, &reg, &ids, &["ai"]).await;
+        assert_eq!(again, events);
+        let json = serde_json::to_value(&events[0]).unwrap();
+        assert_eq!(json["glossaryMisses"][0], "林凡");
+        assert!(serde_json::to_value(&events[1]).unwrap().get("glossaryMisses").is_none());
     }
 
     #[tokio::test]
@@ -464,6 +578,7 @@ mod tests {
             merge_multi: false,
             fail_on: None,
             needs_key: true,
+            ai: false,
         });
         let reg = Registry::new(vec![e]);
         db.with(|c| {

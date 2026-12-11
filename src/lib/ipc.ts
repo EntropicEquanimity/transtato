@@ -197,6 +197,52 @@ export interface TranslationEvent {
   paragraphId: number;
   text?: string;
   error?: { kind: TranslationErrorKind; message: string };
+  /** Glossary source terms in this paragraph that the engine ignored. */
+  glossaryMisses?: string[];
+}
+
+export type GlossaryTerm = {
+  id: number;
+  novelId: number;
+  source: string;
+  target: string;
+  notes: string;
+  category: string;
+  gender: string;
+  origin: "sheet" | "local";
+};
+export type GlossaryInfo = {
+  novelId: number;
+  sheetUrl: string;
+  syncedAt: string | null;
+  columns: string[];
+  terms: GlossaryTerm[];
+};
+export type NewTerm = { source: string; target: string; notes: string; category: string; gender: string };
+
+export function getGlossary(novelId: number): Promise<GlossaryInfo> {
+  return invoke("get_glossary", { novelId });
+}
+export function setGlossarySheet(novelId: number, url: string): Promise<GlossaryInfo> {
+  return invoke("set_glossary_sheet", { novelId, url });
+}
+export function syncGlossary(novelId: number): Promise<GlossaryInfo> {
+  return invoke("sync_glossary", { novelId });
+}
+export function syncGlossaryIfStale(novelId: number): Promise<void> {
+  return invoke("sync_glossary_if_stale", { novelId });
+}
+export function addGlossaryTerm(novelId: number, term: NewTerm): Promise<GlossaryTerm> {
+  return invoke("add_glossary_term", { novelId, term });
+}
+export function updateGlossaryTerm(id: number, term: NewTerm): Promise<GlossaryTerm> {
+  return invoke("update_glossary_term", { id, term });
+}
+export function deleteGlossaryTerm(id: number): Promise<void> {
+  return invoke("delete_glossary_term", { id });
+}
+export function exportNewTerms(novelId: number): Promise<string> {
+  return invoke("export_new_terms", { novelId });
 }
 
 export function listEngines(): Promise<EngineInfo[]> {

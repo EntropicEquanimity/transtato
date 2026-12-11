@@ -125,6 +125,7 @@ mod tests {
             source: Lang::Zh,
             target: Lang::En,
             paragraphs: paras.iter().map(|s| s.to_string()).collect(),
+            glossary: Vec::new(),
         }
     }
 

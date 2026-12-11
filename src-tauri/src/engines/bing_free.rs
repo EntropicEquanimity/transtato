@@ -267,7 +267,7 @@ mod tests {
             .mount(&server)
             .await;
         let cfg = EngineConfig { base_url: Some(server.uri()), ..Default::default() };
-        let req = TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["你好".into()] };
+        let req = TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["你好".into()], glossary: Vec::new() };
         assert_eq!(BingFree.translate(&req, &cfg).await.unwrap(), vec!["Hello"]);
     }
 
@@ -280,7 +280,7 @@ mod tests {
             .mount(&server)
             .await;
         let cfg = EngineConfig { base_url: Some(server.uri()), ..Default::default() };
-        let req = TranslateRequest { source: Lang::Ja, target: Lang::En, paragraphs: vec!["こんにちは".into()] };
+        let req = TranslateRequest { source: Lang::Ja, target: Lang::En, paragraphs: vec!["こんにちは".into()], glossary: Vec::new() };
         assert_eq!(BingFree.translate(&req, &cfg).await.unwrap_err(), EngineError::Blocked);
     }
 }

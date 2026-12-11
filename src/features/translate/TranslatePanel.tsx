@@ -130,7 +130,8 @@ export default function TranslatePanel({
         const texts = selected.map((p) => per[p.id]?.text).filter((t): t is string => t !== undefined);
         const err = selected.map((p) => per[p.id]?.error).find((e) => !!e) ?? null;
         const waiting = selected.some((p) => per[p.id] === undefined);
-        return { engine: c, text: texts.join("\n\n"), err, waiting };
+        const misses = [...new Set(selected.flatMap((p) => per[p.id]?.glossaryMisses ?? []))];
+        return { engine: c, text: texts.join("\n\n"), err, waiting, misses };
       }),
     [cards, results, selected]
   );
@@ -225,6 +226,7 @@ export default function TranslatePanel({
             }
             loading={v.waiting}
             error={v.err}
+            misses={v.misses}
             onUse={() => {
               setDraft(v.text);
               setUsedEngine(v.engine.id);

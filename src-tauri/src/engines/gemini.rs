@@ -32,6 +32,9 @@ impl Engine for Gemini {
     fn needs_key(&self) -> bool {
         true
     }
+    fn is_ai(&self) -> bool {
+        true
+    }
     fn max_chars_per_request(&self) -> usize {
         ai::AI_CHARS_PER_REQUEST
     }
@@ -40,7 +43,7 @@ impl Engine for Gemini {
         let key = cfg.require_key()?;
         let model = cfg.model_or(DEFAULT_MODEL);
         let base = cfg.base_url.as_deref().unwrap_or(DEFAULT_BASE);
-        let system = ai::system_instruction(req.source, req.target);
+        let system = ai::system_instruction(req);
         ai::run(req, |user| {
             let system = system.clone();
             async move {
@@ -76,7 +79,7 @@ mod tests {
             .and(path(format!("/v1beta/models/{DEFAULT_MODEL}:generateContent")))
             .and(query_param("key", "SECRET123"))
             .and(body_json(json!({
-                "systemInstruction": {"parts": [{"text": ai::system_instruction(Lang::Zh, Lang::En)}]},
+                "systemInstruction": {"parts": [{"text": ai::system_instruction(&crate::engines::bare_request(Lang::Zh))}]},
                 "contents": [{"role": "user", "parts": [{"text": "[1] 一\n\n[2] 二"}]}],
             })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -86,7 +89,7 @@ mod tests {
             .mount(&server)
             .await;
         let cfg = EngineConfig { key: Some("SECRET123".into()), base_url: Some(server.uri()), ..Default::default() };
-        let req = TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["一".into(), "二".into()] };
+        let req = TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["一".into(), "二".into()], glossary: Vec::new() };
         assert_eq!(Gemini.translate(&req, &cfg).await.unwrap(), vec!["One", "Two"]);
     }
 

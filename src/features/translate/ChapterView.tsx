@@ -1,9 +1,11 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { getSetting, setSetting, updateChapterMeta, type Chapter, type Lang, type Paragraph } from "@/lib/ipc";
 import { useNarration } from "@/features/narration/useNarration";
 import { useDraftNarration } from "@/features/narration/useDraftNarration";
 import NarrationIntro from "@/features/narration/NarrationIntro";
+import { splitByGlossary } from "@/features/glossary/highlight";
+import type { GlossaryHighlight } from "@/features/glossary/useGlossary";
 
 const field =
   "px-[8px] py-[5px] rounded-[8px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)] text-[14px]";
@@ -136,6 +138,7 @@ interface ParagraphRowProps {
   reading: boolean;
   showDrafts: boolean;
   showRaws: boolean;
+  glossary?: GlossaryHighlight;
   onSelect: (index: number, shift: boolean) => void;
   measure: (el: HTMLElement | null) => void;
 }
@@ -149,9 +152,12 @@ const ParagraphRow = memo(function ParagraphRow({
   reading,
   showDrafts,
   showRaws,
+  glossary,
   onSelect,
   measure,
 }: ParagraphRowProps) {
+  const pattern = glossary?.pattern ?? null;
+  const segments = useMemo(() => splitByGlossary(p.text, pattern), [p.text, pattern]);
   return (
     <div
       data-index={index}
@@ -179,7 +185,20 @@ const ParagraphRow = memo(function ParagraphRow({
             className="block text-[17px] leading-[1.85] text-[var(--tt-text)]"
             style={{ fontFamily: '"Noto Sans SC", sans-serif' }}
           >
-            {p.text}
+            {segments.map((seg, i) => {
+              const term = seg.term ? glossary?.byTerm.get(seg.term) : undefined;
+              return term ? (
+                <span
+                  key={i}
+                  className="underline decoration-[var(--tt-accent)] decoration-2 underline-offset-2"
+                  title={`${term.target}${term.notes ? " — " + term.notes : ""}`}
+                >
+                  {seg.text}
+                </span>
+              ) : (
+                seg.text
+              );
+            })}
           </span>
         )}
         {!showRaws && !p.draft && (
@@ -210,6 +229,7 @@ export default function ChapterView({
   selected,
   showDrafts,
   showRaws,
+  glossary,
   onSelect,
   sourceLang,
 }: {
@@ -220,6 +240,7 @@ export default function ChapterView({
   selected: number[];
   showDrafts: boolean;
   showRaws: boolean;
+  glossary?: GlossaryHighlight;
   onSelect: (index: number, shift: boolean) => void;
   sourceLang: Lang;
 }) {
@@ -336,6 +357,7 @@ export default function ChapterView({
               reading={activeId === p.id}
               showDrafts={showDrafts}
               showRaws={showRaws}
+              glossary={glossary}
               onSelect={onSelect}
               measure={virtual.measureElement}
             />

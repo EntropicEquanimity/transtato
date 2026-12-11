@@ -85,6 +85,7 @@ mod tests {
             source: Lang::ZhHant,
             target: Lang::En,
             paragraphs: vec!["一".into(), "二".into()],
+            glossary: Vec::new(),
         };
         assert_eq!(GoogleCloud.translate(&req, &cfg).await.unwrap(), vec!["One", "Two"]);
     }

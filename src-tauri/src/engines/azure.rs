@@ -95,7 +95,7 @@ mod tests {
             base_url: Some(server.uri()),
             ..Default::default()
         };
-        let req = TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["一".into(), "二".into()] };
+        let req = TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["一".into(), "二".into()], glossary: Vec::new() };
         assert_eq!(Azure.translate(&req, &cfg).await.unwrap(), vec!["One", "Two"]);
     }
 
@@ -109,7 +109,7 @@ mod tests {
             .mount(&server)
             .await;
         let cfg = EngineConfig { key: Some("k".into()), base_url: Some(server.uri()), ..Default::default() };
-        let req = TranslateRequest { source: Lang::Ko, target: Lang::En, paragraphs: vec!["안녕".into()] };
+        let req = TranslateRequest { source: Lang::Ko, target: Lang::En, paragraphs: vec!["안녕".into()], glossary: Vec::new() };
         Azure.translate(&req, &cfg).await.unwrap();
         let reqs = server.received_requests().await.unwrap();
         assert!(reqs[0].headers.get("Ocp-Apim-Subscription-Region").is_none());

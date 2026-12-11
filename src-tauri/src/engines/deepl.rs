@@ -86,7 +86,7 @@ mod tests {
     }
 
     fn req() -> TranslateRequest {
-        TranslateRequest { source: Lang::Ja, target: Lang::En, paragraphs: vec!["a".into(), "b".into()] }
+        TranslateRequest { source: Lang::Ja, target: Lang::En, paragraphs: vec!["a".into(), "b".into()], glossary: Vec::new() }
     }
 
     #[test]

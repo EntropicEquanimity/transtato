@@ -30,6 +30,9 @@ impl Engine for Claude {
     fn needs_key(&self) -> bool {
         true
     }
+    fn is_ai(&self) -> bool {
+        true
+    }
     fn max_chars_per_request(&self) -> usize {
         ai::AI_CHARS_PER_REQUEST
     }
@@ -38,7 +41,7 @@ impl Engine for Claude {
         let key = cfg.require_key()?;
         let model = cfg.model_or(DEFAULT_MODEL);
         let url = http::join(cfg.base_url.as_deref().unwrap_or(DEFAULT_BASE), "v1/messages");
-        let system = ai::system_instruction(req.source, req.target);
+        let system = ai::system_instruction(req);
         ai::run(req, |user| {
             let (url, system) = (url.clone(), system.clone());
             async move {
@@ -90,7 +93,7 @@ mod tests {
             .and(body_json(json!({
                 "model": "claude-sonnet-5-5",
                 "max_tokens": 8192,
-                "system": ai::system_instruction(Lang::Ja, Lang::En),
+                "system": ai::system_instruction(&crate::engines::bare_request(Lang::Ja)),
                 "messages": [{"role": "user", "content": "[1] あ\n\n[2] い"}],
             })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -100,7 +103,7 @@ mod tests {
             .mount(&server)
             .await;
         let cfg = EngineConfig { key: Some("SECRET123".into()), base_url: Some(server.uri()), ..Default::default() };
-        let req = TranslateRequest { source: Lang::Ja, target: Lang::En, paragraphs: vec!["あ".into(), "い".into()] };
+        let req = TranslateRequest { source: Lang::Ja, target: Lang::En, paragraphs: vec!["あ".into(), "い".into()], glossary: Vec::new() };
         assert_eq!(Claude.translate(&req, &cfg).await.unwrap(), vec!["A", "I"]);
     }
 

@@ -78,6 +78,9 @@ impl Engine for OpenAiCompat {
     fn needs_key(&self) -> bool {
         self.needs_key
     }
+    fn is_ai(&self) -> bool {
+        true
+    }
     fn max_chars_per_request(&self) -> usize {
         ai::AI_CHARS_PER_REQUEST
     }
@@ -88,7 +91,7 @@ impl Engine for OpenAiCompat {
         }
         let model = self.model(cfg).await?;
         let url = http::join(self.base(cfg), "chat/completions");
-        let system = ai::system_instruction(req.source, req.target);
+        let system = ai::system_instruction(req);
         ai::run(req, |user| {
             let (url, system, model) = (url.clone(), system.clone(), model.clone());
             async move {
@@ -147,6 +150,7 @@ mod tests {
             source: Lang::Ko,
             target: Lang::En,
             paragraphs: paras.iter().map(|s| s.to_string()).collect(),
+            glossary: Vec::new(),
         }
     }
 
@@ -159,7 +163,7 @@ mod tests {
             .and(body_json(json!({
                 "model": "gpt-x",
                 "messages": [
-                    {"role": "system", "content": ai::system_instruction(Lang::Ko, Lang::En)},
+                    {"role": "system", "content": ai::system_instruction(&crate::engines::bare_request(Lang::Ko))},
                     {"role": "user", "content": "[1] 가\n\n[2] 나"},
                 ],
             })))
@@ -224,7 +228,7 @@ mod tests {
             .and(body_json(json!({
                 "model": "qwen-local",
                 "messages": [
-                    {"role": "system", "content": ai::system_instruction(Lang::Ko, Lang::En)},
+                    {"role": "system", "content": ai::system_instruction(&crate::engines::bare_request(Lang::Ko))},
                     {"role": "user", "content": "[1] 가"},
                 ],
             })))

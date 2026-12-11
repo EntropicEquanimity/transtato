@@ -1,8 +1,8 @@
 import { NavLink, Navigate, Routes, Route } from "react-router-dom";
-import type { ReactNode } from "react";
 import LibraryPage from "@/features/library/LibraryPage";
 import TranslatePage from "@/features/translate/TranslatePage";
 import BrowsePage from "@/features/browse/BrowsePage";
+import GlossaryPage from "@/features/glossary/GlossaryPage";
 import SettingsPage from "@/features/settings/SettingsPage";
 import UsageMeter from "@/features/settings/UsageMeter";
 import UpdateBanner from "@/components/UpdateBanner";
@@ -14,7 +14,7 @@ const navLinks: { to: string; label: string; pill?: string }[] = [
   { to: "/library", label: "Library" },
   { to: "/translate", label: "Translate" },
   { to: "/browse", label: "Browse" },
-  { to: "/glossary", label: "Glossary", pill: "Coming soon" },
+  { to: "/glossary", label: "Glossary" },
   { to: "/settings", label: "Settings" },
 ];
 
@@ -53,17 +53,6 @@ export function Sidebar() {
   );
 }
 
-function Page({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <main className="flex-1 min-w-0 px-[32px] py-[28px]">
-      <h1 className="text-[26px] font-semibold tracking-tight mb-[16px]">
-        {title}
-      </h1>
-      {children}
-    </main>
-  );
-}
-
 export default function App() {
   useFirstRunTour();
   return (
@@ -85,16 +74,7 @@ export default function App() {
           element={<TranslatePage />}
         />
         <Route path="/browse" element={<BrowsePage />} />
-        <Route
-          path="/glossary"
-          element={
-            <Page title="Glossary">
-              <p className="text-[var(--tt-muted)]">
-                The glossary arrives in the next update.
-              </p>
-            </Page>
-          }
-        />
+        <Route path="/glossary" element={<GlossaryPage />} />
         <Route
           path="/settings/:tab?"
           element={<SettingsPage />}

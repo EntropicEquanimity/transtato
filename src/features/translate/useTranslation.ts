@@ -3,6 +3,7 @@ import { onTranslation, translate, type TranslationEvent } from "@/lib/ipc";
 
 export interface Result {
   text?: string;
+  glossaryMisses?: string[];
   error?: { kind: string; message: string };
 }
 /** results[engineId][paragraphId] */
@@ -29,7 +30,9 @@ export function useTranslation() {
         for (const e of batch) {
           next[e.engineId] = {
             ...next[e.engineId],
-            [e.paragraphId]: e.error ? { error: e.error } : { text: e.text ?? "" },
+            [e.paragraphId]: e.error
+              ? { error: e.error }
+              : { text: e.text ?? "", ...(e.glossaryMisses?.length ? { glossaryMisses: e.glossaryMisses } : {}) },
           };
         }
         return next;

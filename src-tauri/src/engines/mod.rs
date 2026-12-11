@@ -23,6 +23,17 @@ pub struct TranslateRequest {
     pub source: Lang,
     pub target: Lang,
     pub paragraphs: Vec<String>,
+    /// Novel glossary terms relevant to this batch (only AI engines receive them).
+    pub glossary: Vec<GlossEntry>,
+}
+
+/// One glossary term as given to an AI engine's prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GlossEntry {
+    pub source: String,
+    pub target: String,
+    pub notes: String,
+    pub gender: String,
 }
 
 /// Per-engine settings handed to an engine. The key is never printed.
@@ -120,7 +131,13 @@ impl std::error::Error for EngineError {}
 
 /// The tiny request used by every engine's default `test`.
 pub fn test_request() -> TranslateRequest {
-    TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["你好".to_string()] }
+    TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["你好".to_string()], glossary: Vec::new() }
+}
+
+/// An empty request for tests that only need the language pair.
+#[cfg(test)]
+pub fn bare_request(source: Lang) -> TranslateRequest {
+    TranslateRequest { source, target: Lang::En, paragraphs: Vec::new(), glossary: Vec::new() }
 }
 
 /// Greedy packing by length: items stay in order, `sep` is added between items in a
@@ -165,6 +182,11 @@ pub trait Engine: Send + Sync {
         ""
     }
     fn needs_key(&self) -> bool;
+    /// True for engines that take instructions (they get the glossary in the prompt);
+    /// other engines get glossary terms substituted into the source text.
+    fn is_ai(&self) -> bool {
+        false
+    }
     fn max_chars_per_request(&self) -> usize;
     async fn translate(
         &self,

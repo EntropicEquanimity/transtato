@@ -19,6 +19,7 @@ import {
 import { chapterStatuses, statusLabels } from "@/features/library/ChapterTable";
 import ChapterView from "./ChapterView";
 import TranslatePanel from "./TranslatePanel";
+import { useGlossary } from "@/features/glossary/useGlossary";
 import PostPreviewDialog from "@/features/wordpress/PostPreviewDialog";
 import { buildPostPlan, type PostPlan } from "@/features/wordpress/post";
 import QuickTranslate from "./QuickTranslateButton";
@@ -44,6 +45,7 @@ export default function TranslatePage() {
   const pendingSave = useRef<Promise<void> | null>(null);
   const lastSaved = useRef<number | null>(null);
   const novelId = detail?.chapter.novelId;
+  const glossary = useGlossary(novelId);
   const showDrafts = view !== "raws";
   const showRaws = view !== "drafts";
   const sourceLang = novel?.sourceLang ?? "zh";
@@ -295,6 +297,7 @@ export default function TranslatePage() {
             selected={selected}
             showDrafts={showDrafts}
             showRaws={showRaws}
+            glossary={glossary}
             sourceLang={sourceLang}
             onSelect={onSelect}
           />

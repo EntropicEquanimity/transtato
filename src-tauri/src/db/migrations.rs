@@ -1,6 +1,6 @@
 use rusqlite_migration::M;
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 pub fn migrations() -> rusqlite_migration::Migrations<'static> {
     rusqlite_migration::Migrations::new(vec![
@@ -125,6 +125,31 @@ UPDATE bookmarks SET url = 'https://secondlifetranslations.com/wp-admin/index.ph
 "#,
         )
         .foreign_key_check(),
+        M::up(
+            r#"
+CREATE TABLE glossary_terms (
+    id INTEGER PRIMARY KEY,
+    novel_id INTEGER NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL CHECK(origin IN ('sheet','local')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX glossary_terms_novel ON glossary_terms(novel_id);
+
+CREATE TABLE glossary_sources (
+    novel_id INTEGER PRIMARY KEY REFERENCES novels(id) ON DELETE CASCADE,
+    sheet_url TEXT NOT NULL DEFAULT '',
+    synced_at TEXT,
+    columns TEXT NOT NULL DEFAULT '[]'
+);
+
+ALTER TABLE engine_results ADD COLUMN gloss TEXT NOT NULL DEFAULT '';
+"#,
+        ),
     ])
 }
 
@@ -174,6 +199,8 @@ mod tests {
             "bookmarks",
             "settings",
             "usage",
+            "glossary_terms",
+            "glossary_sources",
         ];
 
         for table in &expected {

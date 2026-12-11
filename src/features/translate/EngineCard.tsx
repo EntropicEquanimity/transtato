@@ -21,12 +21,15 @@ export default function EngineCard({
   segments,
   loading,
   error,
+  misses = [],
   onUse,
 }: {
   engine: EngineInfo;
   segments: Segment[] | null;
   loading: boolean;
   error: CardError | null;
+  /** Glossary terms this engine ignored. */
+  misses?: string[];
   onUse: () => void;
 }) {
   const navigate = useNavigate();
@@ -77,6 +80,9 @@ export default function EngineCard({
             )
           )}
         </p>
+      )}
+      {hasText && misses.length > 0 && (
+        <p className="text-[12px] text-[var(--tt-muted)]">Ignored glossary: {misses.join(", ")}</p>
       )}
       {!hasText && loading && !error && (
         <p className="text-[13px] text-[var(--tt-muted)]">Translating…</p>

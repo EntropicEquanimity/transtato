@@ -46,18 +46,16 @@ describe("App", () => {
     expect(settingsLink).toHaveAttribute("aria-current", "page");
   });
 
-  it("Glossary link contains 'Coming soon' and navigating shows placeholder text", async () => {
+  it("Glossary link has no pill and opens the Glossary page", async () => {
     const user = userEvent.setup();
     renderApp();
 
     const nav = screen.getByRole("navigation", { name: "Main" });
     const glossaryLink = within(nav).getByRole("link", { name: /^Glossary/ });
-    expect(glossaryLink).toHaveTextContent("Coming soon");
+    expect(glossaryLink).not.toHaveTextContent("Coming soon");
 
     await user.click(glossaryLink);
 
-    expect(
-      screen.getByText("The glossary arrives in the next update.")
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Glossary" })).toBeInTheDocument();
   });
 });

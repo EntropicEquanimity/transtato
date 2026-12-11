@@ -2,6 +2,7 @@ mod browser;
 mod db;
 mod engines;
 mod error;
+mod glossary;
 mod grab;
 mod io;
 mod keys;
@@ -98,6 +99,14 @@ pub fn run() {
             engines::manage::set_engine_order,
             engines::manage::set_engine_config,
             translate::translate,
+            glossary::get_glossary,
+            glossary::set_glossary_sheet,
+            glossary::sync_glossary,
+            glossary::sync_glossary_if_stale,
+            glossary::add_glossary_term,
+            glossary::update_glossary_term,
+            glossary::delete_glossary_term,
+            glossary::export_new_terms,
             usage::get_usage,
             updater::check_update,
             updater::install_update,

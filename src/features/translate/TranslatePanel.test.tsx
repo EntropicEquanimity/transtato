@@ -71,6 +71,16 @@ describe("TranslatePanel", () => {
     expect(document.querySelector("mark")).toBeNull();
   });
 
+  it("flags glossary terms the engine ignored, deduped across paragraphs", async () => {
+    setup([para(1), para(2)]);
+    await screen.findByText("Google Translate");
+    await emitAndFlush(
+      { engineId: "google_free", paragraphId: 1, text: "One", glossaryMisses: ["林凡", "青云宗"] },
+      { engineId: "google_free", paragraphId: 2, text: "Two", glossaryMisses: ["林凡"] }
+    );
+    expect(screen.getByText("Ignored glossary: 林凡, 青云宗")).toBeInTheDocument();
+  });
+
   it("2 engines from Settings shows 2 cards with highlights", async () => {
     setup([para(1)], vi.fn(), { enginesShown: 2 });
     await screen.findByText("Google Translate");
