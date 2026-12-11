@@ -21,8 +21,12 @@
     return new Promise(function (r) { setTimeout(r, ms); });
   }
 
+  // WordPress's own login page, or a site's custom one (SLT sends wp-admin to /login/,
+  // a plugin form with no #loginform). Only asked while the editor isn't there.
   function isLogin() {
-    return /wp-login\.php/.test(location.pathname) || !!document.getElementById('loginform');
+    if (/wp-login\.php/.test(location.pathname) || document.getElementById('loginform')) return true;
+    if (/^\/wp-admin\//.test(location.pathname)) return false;
+    return !!document.querySelector('input[type="password"]');
   }
 
   function editorReady() {
@@ -130,10 +134,26 @@
       missing.push('Content (empty)');
     }
 
-    // TODO(recon): Chapter Details (Chapter Type / Number / Part). Do not guess field
-    // names. After the live recon, fill them here from plan.chapterType,
-    // plan.chapterNumber and plan.chapterPart, and remove the line below.
-    missing.push('Chapter details (not set up yet)');
+    // Chapter Details: an ACF meta box (see docs/notes/slt-editor.md). Its inputs are
+    // plain form fields that WordPress submits with the post when the user saves.
+    var details = [
+      ['chapter_type', 'Chapter Type', plan.chapterType],
+      ['chapter_number', 'Chapter Number', plan.chapterNumber],
+      ['chapter_part', 'Chapter Part', plan.chapterPart]
+    ];
+    var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    for (var d = 0; d < details.length; d++) {
+      var input = document.querySelector('.acf-field[data-name="' + details[d][0] + '"] input:not([type="hidden"])');
+      var value = details[d][2] === null || details[d][2] === undefined ? '' : String(details[d][2]);
+      if (!input) {
+        if (value) missing.push(details[d][1] + ' (no such field on this site)');
+        continue;
+      }
+      setter.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      if (value) filled.push(details[d][1]);
+    }
   } catch (err) {
     console.log('[transtato] fill failed', err);
     missing.push('Something went wrong while filling: ' + (err && err.message ? err.message : err));

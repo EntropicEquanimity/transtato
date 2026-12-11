@@ -272,6 +272,15 @@ mod tests {
     }
 
     #[test]
+    fn fill_script_sets_chapter_details_by_acf_name() {
+        for name in ["chapter_type", "chapter_number", "chapter_part"] {
+            assert!(FILL_JS.contains(name), "{name}");
+        }
+        assert!(!FILL_JS.contains("TODO(recon)"));
+        assert!(FILL_JS.contains("input[type=\"password\"]"));
+    }
+
+    #[test]
     fn fill_result_json_shape() {
         let r: FillResult =
             serde_json::from_str(r#"{"filled":["Title"],"missing":[],"loginNeeded":true}"#).unwrap();
