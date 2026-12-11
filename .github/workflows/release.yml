@@ -47,7 +47,9 @@ jobs:
           if [ -n "$INPUT_VERSION" ]; then v="$INPUT_VERSION"; else v="${GITHUB_REF_NAME}"; fi
           v="${v#v}"
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          if [[ "$v" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+          # Never a GitHub pre-release: the updater reads releases/latest/download/latest.json,
+          # and GitHub's "latest" skips pre-releases. Betas say so in their version instead.
+          echo "prerelease=false" >> "$GITHUB_OUTPUT"
 
       - name: Create the draft release
         id: create
@@ -138,4 +140,4 @@ jobs:
             curl -sS -f -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json"               --data-binary @latest.json "$up?name=latest.json" -o /dev/null
           fi
           grep -o '"url": *"[^"]*"' latest.json
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false --jq '.html_url'
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest=true --jq '.html_url'
