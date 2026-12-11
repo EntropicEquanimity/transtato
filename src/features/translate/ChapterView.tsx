@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { getSetting, setSetting, updateChapterMeta, type Chapter, type Lang, type Paragraph } from "@/lib/ipc";
 import { useNarration } from "@/features/narration/useNarration";
+import { useDraftNarration } from "@/features/narration/useDraftNarration";
 import NarrationIntro from "@/features/narration/NarrationIntro";
 
 const field =
@@ -145,6 +146,7 @@ export default function ChapterView({
   sourceLang?: Lang;
 }) {
   const narration = useNarration();
+  const draftNarration = useDraftNarration();
   const [intro, setIntro] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
@@ -155,21 +157,39 @@ export default function ChapterView({
     initialRect: { width: 760, height: 700 },
   });
   const chosen = new Set(selected);
+  const activeId = narration.speakingId ?? draftNarration.speakingId;
 
   useEffect(() => {
-    if (narration.speakingId === null) return;
-    const i = paragraphs.findIndex((p) => p.id === narration.speakingId);
+    if (activeId === null) return;
+    const i = paragraphs.findIndex((p) => p.id === activeId);
     if (i >= 0) virtual.scrollToIndex(i);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [narration.speakingId]);
+  }, [activeId]);
 
   // Switching chapter stops the reading.
-  useEffect(() => narration.stop, [chapter.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => () => {
+      narration.stop();
+      draftNarration.stop();
+    },
+    [chapter.id] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  function readFrom() {
+    const sorted = [...selected].sort((a, b) => a - b);
+    return sorted.length === 1 ? paragraphs.slice(sorted[0]) : sorted.length > 1 ? sorted.map((i) => paragraphs[i]).filter(Boolean) : paragraphs;
+  }
+
+  function toggleReadDraft() {
+    if (draftNarration.speakingId !== null) return draftNarration.stop();
+    narration.stop();
+    void draftNarration.play(readFrom());
+  }
 
   async function toggleRead() {
     if (narration.speakingId !== null) return narration.stop();
-    const sorted = [...selected].sort((a, b) => a - b);
-    const from = sorted.length === 1 ? paragraphs.slice(sorted[0]) : sorted.length > 1 ? sorted.map((i) => paragraphs[i]).filter(Boolean) : paragraphs;
+    draftNarration.stop();
+    const from = readFrom();
     void narration.play(from, sourceLang);
     let seen = true;
     try {
@@ -192,7 +212,14 @@ export default function ChapterView({
       className="h-full overflow-y-auto px-[28px] py-[16px]"
     >
       <TitleRow chapter={chapter} onChange={onChapterChange} pendingSave={pendingSave} />
-      <div className="max-w-[760px] flex justify-end mb-[6px]">
+      <div className="max-w-[760px] flex justify-end gap-[8px] mb-[6px]">
+        <button
+          type="button"
+          onClick={toggleReadDraft}
+          className="px-[12px] py-[6px] rounded-[8px] border border-[var(--tt-border)] text-[13px] text-[var(--tt-text)]"
+        >
+          {draftNarration.speakingId !== null ? "Stop reading draft" : "Read draft"}
+        </button>
         <button
           type="button"
           onClick={() => void toggleRead()}
@@ -206,6 +233,11 @@ export default function ChapterView({
           {narration.error}
         </p>
       )}
+      {draftNarration.missingVoice && (
+        <p role="alert" className="max-w-[760px] mb-[6px] text-[13px] text-[var(--tt-ink)]">
+          Windows has no English voice. Add one in Windows Settings → Time & Language → Speech.
+        </p>
+      )}
       {(intro || narration.missingVoice) && (
         <NarrationIntro lang={sourceLang} missingVoice={narration.missingVoice} onClose={closeIntro} />
       )}
@@ -217,7 +249,7 @@ export default function ChapterView({
         {virtual.getVirtualItems().map((item) => {
           const p = paragraphs[item.index];
           const on = chosen.has(item.index);
-          const reading = narration.speakingId === p.id;
+          const reading = activeId === p.id;
           return (
             <div
               key={p.id}

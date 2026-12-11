@@ -11,6 +11,7 @@ import {
   type NarrationVoice,
 } from "@/lib/ipc";
 import { langNames, voiceSettingKey } from "@/features/narration/useNarration";
+import { englishVoices, pickEnglishVoice } from "@/features/narration/useDraftNarration";
 
 const LANGS: Lang[] = ["zh", "zhHant", "ja", "ko"];
 
@@ -24,6 +25,8 @@ export default function NarrationTab() {
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [enVoices, setEnVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [enChoice, setEnChoice] = useState("windows");
 
   const refresh = useCallback(async () => {
     try {
@@ -43,6 +46,21 @@ export default function NarrationTab() {
       void un.then((f) => f());
     };
   }, [refresh]);
+
+  useEffect(() => {
+    const s = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
+    if (!s) return;
+    const load = () => setEnVoices(englishVoices(s.getVoices()));
+    load();
+    s.addEventListener?.("voiceschanged", load);
+    getSetting<string>(voiceSettingKey("en"), "windows").then(setEnChoice).catch(() => {});
+    return () => s.removeEventListener?.("voiceschanged", load);
+  }, []);
+
+  function pickEnglish(value: string) {
+    setEnChoice(value);
+    setSetting(voiceSettingKey("en"), value).catch(() => {});
+  }
 
   function pick(lang: Lang, value: string) {
     setChoice((c) => ({ ...c, [lang]: value }));
@@ -111,6 +129,32 @@ export default function NarrationTab() {
             </label>
           );
         })}
+      </section>
+
+      <section aria-label="English voice for drafts" className="flex flex-col gap-[8px]">
+        <h2 className="text-[15px] font-semibold">English voice for drafts</h2>
+        {enVoices.length === 0 ? (
+          <p role="status" className="text-[13px] text-[var(--tt-muted)]">
+            Windows has no English voice. Add one in Windows Settings → Time &amp; Language → Speech.
+          </p>
+        ) : (
+          <label className="flex items-center gap-[12px] p-[10px] rounded-[10px] bg-[var(--tt-panel)] border border-[var(--tt-border)]">
+            <span className="w-[200px] text-[14px]">Read draft</span>
+            <select
+              aria-label="English voice for drafts"
+              value={enVoices.some((v) => v.name === enChoice) ? enChoice : "windows"}
+              onChange={(e) => pickEnglish(e.target.value)}
+              className="flex-1 px-[8px] py-[6px] rounded-[8px] border border-[var(--tt-border)] bg-[var(--tt-bg)] text-[var(--tt-text)]"
+            >
+              <option value="windows">Default ({pickEnglishVoice(enVoices)?.name})</option>
+              {enVoices.map((v) => (
+                <option key={v.voiceURI} value={v.name}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </section>
 
       <section aria-label="Downloadable voices" className="flex flex-col gap-[8px]">

@@ -18,7 +18,7 @@ export default function NarrationIntro({
     >
       <p className="font-semibold">Read aloud</p>
       <p>
-        This reads the original text aloud with Windows' voices. It never reads the English drafts.
+        This reads the original text aloud with Windows' voices. Use Read draft to hear the English drafts.
         Better voices can be downloaded in Settings → Narration.
       </p>
       {missingVoice && (

@@ -27,3 +27,69 @@ export function applyTheme(name: ThemeName, el: HTMLElement = document.documentE
   for (const [k, v] of Object.entries(p)) el.style.setProperty(`--tt-${k}`, v);
   el.dataset.theme = name;
 }
+
+export type ButtonColorName = "blue" | "indigo" | "violet" | "pink" | "red" | "teal" | "green" | "slate";
+
+export const buttonColorLabels: Record<ButtonColorName, string> = {
+  blue: "Blue", indigo: "Indigo", violet: "Violet", pink: "Pink", red: "Red", teal: "Teal", green: "Green", slate: "Slate",
+};
+
+/** Accent (button fill) and ink (accent text) per swatch, for light and dark schemes. */
+export const buttonColors: Record<ButtonColorName, { light: { accent: string; ink: string }; dark: { accent: string; ink: string } }> = {
+  blue: { light: { accent: "#2563EB", ink: "#1D4ED8" }, dark: { accent: "#6EA8FE", ink: "#8DBBFF" } },
+  indigo: { light: { accent: "#4F46E5", ink: "#3730A3" }, dark: { accent: "#8B8CF8", ink: "#A9AAFF" } },
+  violet: { light: { accent: "#7C3AED", ink: "#5B21B6" }, dark: { accent: "#A78BFA", ink: "#C4B5FD" } },
+  pink: { light: { accent: "#DB2777", ink: "#9D174D" }, dark: { accent: "#F472B6", ink: "#F9A8D4" } },
+  red: { light: { accent: "#DC2626", ink: "#991B1B" }, dark: { accent: "#F87171", ink: "#FCA5A5" } },
+  teal: { light: { accent: "#0D9488", ink: "#0F766E" }, dark: { accent: "#2DD4BF", ink: "#5EEAD4" } },
+  green: { light: { accent: "#16A34A", ink: "#166534" }, dark: { accent: "#4ADE80", ink: "#86EFAC" } },
+  slate: { light: { accent: "#475569", ink: "#334155" }, dark: { accent: "#94A3B8", ink: "#CBD5E1" } },
+};
+
+export function isButtonColor(v: unknown): v is ButtonColorName {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(buttonColors, v);
+}
+
+function channel(c: number): number {
+  const x = c / 255;
+  return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+}
+
+/** WCAG relative luminance of a #RRGGBB colour. */
+export function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+}
+
+/** WCAG contrast ratio between two #RRGGBB colours (1 to 21). */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** White or near-black, whichever reads better on the given fill (always at least 4.5:1). */
+export function onAccentFor(accent: string): string {
+  const white = "#FFFFFF";
+  const dark = "#0B0B24";
+  return contrastRatio(accent, white) >= contrastRatio(accent, dark) ? white : dark;
+}
+
+/** Overrides the accent variables on top of the active scheme; null leaves the scheme's own. Call after applyTheme. */
+export function applyButtonColor(
+  color: ButtonColorName | null,
+  theme: ThemeName,
+  el: HTMLElement = document.documentElement
+): void {
+  const keys = ["accent", "onAccent", "ink"];
+  if (!color) {
+    for (const k of keys) el.style.setProperty(`--tt-${k}`, palettes[theme][k as keyof Palette]);
+    delete el.dataset.buttonColor;
+    return;
+  }
+  const dark = luminance(palettes[theme].bg) < 0.4;
+  const pick = buttonColors[color][dark ? "dark" : "light"];
+  el.style.setProperty("--tt-accent", pick.accent);
+  el.style.setProperty("--tt-onAccent", onAccentFor(pick.accent));
+  el.style.setProperty("--tt-ink", pick.ink);
+  el.dataset.buttonColor = color;
+}
