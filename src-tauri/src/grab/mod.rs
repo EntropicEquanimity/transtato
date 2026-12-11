@@ -30,6 +30,7 @@ use garble::GarbleVerdict;
 const READABILITY_JS: &str = include_str!("vendor/Readability.js");
 const EXTRACT_JS: &str = include_str!("extract.js");
 const QIDIAN_JS: &str = include_str!("sites/qidian.js");
+const JJWXC_JS: &str = include_str!("sites/jjwxc.js");
 
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(20);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
@@ -64,6 +65,9 @@ fn site_helper(page_url: &str) -> Option<&'static str> {
         .to_ascii_lowercase();
     if host == "qidian.com" || host.ends_with(".qidian.com") {
         return Some(QIDIAN_JS);
+    }
+    if host == "jjwxc.net" || host.ends_with(".jjwxc.net") {
+        return Some(JJWXC_JS);
     }
     None
 }
@@ -465,12 +469,14 @@ mod tests {
     fn script_uses_site_helper_only_on_its_site() {
         assert!(build_script("https://www.qidian.com/chapter/1/2/").contains(QIDIAN_JS));
         assert!(!build_script("https://www.example.test/1").contains(QIDIAN_JS));
+        assert!(build_script("https://www.jjwxc.net/onebook.php?novelid=1&chapterid=1").contains(JJWXC_JS));
+        assert!(!build_script("https://www.qidian.com/chapter/1/2/").contains(JJWXC_JS));
         assert!(build_script("https://www.example.test/1").contains("grab_result"));
     }
 
     #[test]
     fn extractor_never_touches_cookies() {
-        for js in [EXTRACT_JS, QIDIAN_JS] {
+        for js in [EXTRACT_JS, QIDIAN_JS, JJWXC_JS] {
             assert!(!js.contains("cookie"));
             assert!(!js.contains("localStorage"));
         }
