@@ -2,17 +2,20 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } f
 import {
   addGlossaryTerm,
   deleteGlossaryTerm,
-  exportNewTerms,
+  exportGlossaryFile,
   getChapter,
   getGlossary,
   getSetting,
+  importGlossaryFile,
+  importGlossaryText,
   listNovels,
   moveGlossaryTerm,
-  setGlossarySheet,
+  pickGlossaryFile,
+  pickGlossarySavePath,
   setSetting,
   setTermSwap,
-  syncGlossary,
   updateGlossaryTerm,
+  type GlossaryImportResult,
   type GlossaryInfo,
   type GlossaryTerm,
   type NewTerm,
@@ -25,7 +28,6 @@ import { buttonClass, dimWhenDisabled, hintClass, inputClass, primaryButtonClass
 const errText = (e: unknown, fallback: string) => (e as { message?: string } | null)?.message || fallback;
 const emptyTerm: NewTerm = { source: "", target: "", notes: "", category: "", gender: "", details: "", chapters: "" };
 const GLOBAL = "global";
-const layoutNames = { standard: "Standard sheet", flat: "Flat sheet", sectioned: "Sectioned sheet" } as const;
 const swapChoices: { value: SwapMode; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "on", label: "On" },
@@ -34,17 +36,8 @@ const swapChoices: { value: SwapMode; label: string }[] = [
 type Filter = "all" | "check" | "swapped";
 const pill = "text-[11px] text-[var(--tt-muted)] bg-[var(--tt-border)] rounded-full px-[6px] py-[1px] whitespace-nowrap";
 
-function syncedLabel(iso: string | null): string {
-  if (!iso) return "Never synced";
-  // SQLite's datetime('now') is UTC without a zone ("2026-12-12 10:00:00").
-  const t = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso.replace(" ", "T") + "Z");
-  if (Number.isNaN(t.getTime())) return `Last synced ${iso}`;
-  const mins = Math.floor((Date.now() - t.getTime()) / 60000);
-  if (mins < 1) return "Last synced just now";
-  if (mins < 60) return `Last synced ${mins} min ago`;
-  if (mins < 1440) return `Last synced ${Math.floor(mins / 60)} h ago`;
-  return `Last synced ${t.toLocaleDateString()}`;
-}
+const importedText = (r: GlossaryImportResult) =>
+  `Imported: ${r.added} added, ${r.updated} updated, ${r.skipped} skipped.`;
 
 function TermDialog({
   initial,
@@ -120,6 +113,62 @@ function TermDialog({
   );
 }
 
+function PasteDialog({
+  onImport,
+  onCancel,
+}: {
+  onImport: (text: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onImport(text);
+    } catch (err) {
+      setError(errText(err, "Couldn't import that."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal as="form" onSubmit={(e) => void submit(e)} onCancel={onCancel} labelledBy="paste-h" width="w-[560px] max-w-[92vw] gap-[14px]">
+      <h2 id="paste-h" className="text-[17px] font-semibold">
+        Paste from spreadsheet
+      </h2>
+      <div className="flex flex-col gap-[2px]">
+        <Field label="Cells">
+          <textarea
+            className={`${inputClass} h-[220px] font-mono text-[12px]`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            autoFocus
+          />
+        </Field>
+        <span className={hintClass}>
+          Copy cells in Google Sheets or Excel, including the header row, and paste them here.
+        </span>
+      </div>
+      {error && (
+        <p role="alert" className="text-[13px] text-[var(--tt-ink)]">
+          {error}
+        </p>
+      )}
+      <ModalActions
+        onCancel={onCancel}
+        primaryLabel="Import"
+        primaryDisabled={busy || !text.trim()}
+        primaryClass={`${primaryButtonClass} ${dimWhenDisabled}`}
+      />
+    </Modal>
+  );
+}
+
 function SwapControl({
   term,
   disabled,
@@ -158,7 +207,6 @@ export default function GlossaryPage() {
   /** undefined until the default is chosen; null is the global glossary. */
   const [novelId, setNovelId] = useState<number | null | undefined>(undefined);
   const [info, setInfo] = useState<GlossaryInfo | null>(null);
-  const [url, setUrl] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [swapOn, setSwapOn] = useState(true);
@@ -166,6 +214,7 @@ export default function GlossaryPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ term: GlossaryTerm | null } | null>(null);
+  const [pasting, setPasting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -202,10 +251,7 @@ export default function GlossaryPage() {
     };
   }, []);
 
-  const apply = useCallback((i: GlossaryInfo) => {
-    setInfo(i);
-    setUrl(i.sheetUrl);
-  }, []);
+  const apply = useCallback((i: GlossaryInfo) => setInfo(i), []);
 
   useEffect(() => {
     if (novelId === undefined) return;
@@ -235,8 +281,6 @@ export default function GlossaryPage() {
   }
 
   const ready = novelId !== undefined;
-  const save = () => ready && run(async () => apply(await setGlossarySheet(novelId, url.trim())), "Couldn't save the link.");
-  const sync = () => ready && run(async () => apply(await syncGlossary(novelId)), "Couldn't sync the sheet.");
   const refresh = async () => {
     if (ready) apply(await getGlossary(novelId));
   };
@@ -251,15 +295,35 @@ export default function GlossaryPage() {
     }
   }
 
-  async function copyNew() {
+  const importFile = () =>
+    ready &&
+    run(async () => {
+      const path = await pickGlossaryFile();
+      if (!path) return;
+      const result = await importGlossaryFile(novelId, path);
+      await refresh();
+      setNotice(importedText(result));
+    }, "Couldn't import that file.");
+
+  async function importPasted(text: string) {
     if (!ready) return;
-    await run(async () => {
-      const tsv = await exportNewTerms(novelId);
-      await navigator.clipboard.writeText(tsv);
-      const n = tsv.split("\n").filter((l) => l.trim()).length;
-      setNotice(`Copied ${n} ${n === 1 ? "term" : "terms"} — paste them into the sheet.`);
-    }, "Couldn't copy the new terms.");
+    const result = await importGlossaryText(novelId, text);
+    setPasting(false);
+    setError(null);
+    await refresh();
+    setNotice(importedText(result));
   }
+
+  const exportCsv = () =>
+    ready &&
+    run(async () => {
+      const novel = (novels ?? []).find((n) => n.id === novelId);
+      const name = novelId === null ? "global" : novel?.titleEn || novel?.titleSrc || "novel";
+      const path = await pickGlossarySavePath(`${name}-glossary.csv`);
+      if (!path) return;
+      const n = await exportGlossaryFile(novelId, path);
+      setNotice(`Exported ${n} ${n === 1 ? "term" : "terms"}.`);
+    }, "Couldn't export the glossary.");
 
   async function saveTerm(term: NewTerm) {
     if (!ready) return;
@@ -297,9 +361,7 @@ export default function GlossaryPage() {
   }, [search, filter]);
   const terms = useMemo(() => (info?.terms ?? []).filter(match), [info, match]);
   const globals = useMemo(() => (isGlobalView ? [] : (info?.globalTerms ?? []).filter(match)), [info, match, isGlobalView]);
-  const hasLocal = (info?.terms ?? []).some((t) => t.origin === "local");
-  const empty =
-    info !== null && info.terms.length === 0 && (isGlobalView || info.globalTerms.length === 0) && !info.sheetUrl;
+  const empty = info !== null && info.terms.length === 0 && (isGlobalView || info.globalTerms.length === 0);
 
   function row(t: GlossaryTerm, fromGlobal: boolean) {
     const muted = fromGlobal || t.overridden;
@@ -331,16 +393,12 @@ export default function GlossaryPage() {
         <td className="px-[8px] py-[6px] whitespace-nowrap">
           <SwapControl term={t} disabled={fromGlobal || busy} onChange={(s) => void changeSwap(t, s)} />
         </td>
-        <td className="px-[8px] py-[6px]">
-          <div className="flex flex-wrap items-center gap-[6px]">
-            {fromGlobal ? (
-              <span className={pill}>Global</span>
-            ) : (
-              <span className={pill}>{t.origin === "sheet" ? "Sheet" : "Not in sheet"}</span>
-            )}
+        <td className="px-[8px] py-[6px] whitespace-nowrap">
+          <div className="flex items-center gap-[8px]">
+            {fromGlobal && <span className={pill}>Global</span>}
             {t.overridesGlobal && <span className={pill}>Overrides global</span>}
             {t.overridden && <span className={pill}>Overridden here</span>}
-            {!fromGlobal && t.origin === "local" && (
+            {!fromGlobal && (
               <>
                 <button type="button" onClick={() => setDialog({ term: t })} className="text-[13px] underline">
                   Edit
@@ -425,42 +483,21 @@ export default function GlossaryPage() {
       </div>
 
       <div className="flex flex-col gap-[6px] max-w-[720px]">
-        <div className="flex gap-[8px] items-end">
-          <Field label="Google Sheet link" className="flex flex-col gap-[4px] text-[13px] flex-1">
-            <input
-              className={inputClass}
-              value={url}
-              placeholder="https://docs.google.com/spreadsheets/d/…"
-              onChange={(e) => setUrl(e.target.value)}
-            />
-          </Field>
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={busy || !ready}
-            className={`${buttonClass} ${dimWhenDisabled}`}
-          >
-            Save
+        <div className="flex gap-[8px] flex-wrap">
+          <button type="button" onClick={() => void importFile()} disabled={busy || !ready} className={`${buttonClass} ${dimWhenDisabled}`}>
+            Import file…
           </button>
-          <button
-            type="button"
-            onClick={() => void sync()}
-            disabled={busy || !info?.sheetUrl}
-            className={`${primaryButtonClass} ${dimWhenDisabled}`}
-          >
-            Sync
+          <button type="button" onClick={() => setPasting(true)} disabled={busy || !ready} className={`${buttonClass} ${dimWhenDisabled}`}>
+            Paste from spreadsheet
+          </button>
+          <button type="button" onClick={() => void exportCsv()} disabled={busy || !ready} className={`${buttonClass} ${dimWhenDisabled}`}>
+            Export CSV…
           </button>
         </div>
         <p className={hintClass}>
-          Share the sheet as “Anyone with the link can view”. Transtato only reads it; edit sheet terms in the sheet.
+          Your glossary is saved on this computer. To bring in a Google Sheet, use File → Download → CSV there, then
+          Import file.
         </p>
-        {info?.sheetUrl && (
-          <p className={hintClass}>
-            {syncedLabel(info.syncedAt)}
-            {info.layout && ` · ${layoutNames[info.layout]}`}
-            {info.columns.length > 0 && ` · Columns used: ${info.columns.join(", ")}`}
-          </p>
-        )}
       </div>
 
       {error && (
@@ -477,8 +514,8 @@ export default function GlossaryPage() {
       {empty ? (
         <p className="text-[var(--tt-muted)] mt-[8px]">
           {isGlobalView
-            ? "No global terms yet. Add terms every novel shares, like 轻功 → Qinggong, or link a global sheet."
-            : "No terms yet. Paste a Google Sheet link above, or add terms by hand."}
+            ? "No global terms yet. Add terms every novel shares, like 轻功 → Qinggong, or import a file."
+            : "No terms yet. Import a file or paste from a spreadsheet above, or add terms by hand."}
           <button type="button" onClick={() => setDialog({ term: null })} className={`${buttonClass} ml-[10px]`}>
             Add term
           </button>
@@ -502,14 +539,6 @@ export default function GlossaryPage() {
               </div>
               <button type="button" onClick={() => setDialog({ term: null })} className={buttonClass}>
                 Add term
-              </button>
-              <button
-                type="button"
-                onClick={() => void copyNew()}
-                disabled={!hasLocal || busy}
-                className={`${buttonClass} ${dimWhenDisabled}`}
-              >
-                Copy new terms
               </button>
             </div>
             <table className="w-full text-[14px] border-collapse">
@@ -543,6 +572,8 @@ export default function GlossaryPage() {
           </>
         )
       )}
+
+      {pasting && <PasteDialog onImport={importPasted} onCancel={() => setPasting(false)} />}
 
       {dialog && (
         <TermDialog

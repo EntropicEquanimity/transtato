@@ -1,6 +1,7 @@
-//! Glossaries: one global glossary plus one per novel. Each scope has a Google Sheet
-//! (read-only master copy) and local terms. This module reads the sheets, stores the terms,
-//! works out the checks and swap rules, and gives `translate.rs` the matching helpers.
+//! Glossaries: one global glossary plus one per novel, stored only in the local database.
+//! Terms come in by hand or through import (CSV/TSV from a file or pasted from a spreadsheet),
+//! merged without losing data, and go out as CSV. This module also works out the checks and
+//! swap rules, and gives `translate.rs` the matching helpers.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -11,10 +12,6 @@ use serde::{Deserialize, Serialize};
 use crate::db::Db;
 use crate::engines::GlossEntry;
 use crate::error::{AppError, AppResult};
-
-const NOT_SHARED: &str = "Transtato couldn't read the sheet. In Google Sheets, click Share and set General access to \"Anyone with the link\" (Viewer).";
-const NOT_A_SHEET: &str = "That isn't a Google Sheets link.";
-const SHEET_TERM: &str = "Edit this term in the Google Sheet.";
 
 /// Common words that are poor swap candidates (they are also ordinary forms of address).
 const STOP_LIST: &[&str] = &[
@@ -45,8 +42,6 @@ pub struct GlossaryTerm {
     pub details: String,
     pub chapters: String,
     pub gender: String,
-    /// "sheet" or "local".
-    pub origin: String,
     /// "auto", "on" or "off".
     pub swap: String,
     /// The resolved rule, including the global setting.
@@ -60,10 +55,6 @@ pub struct GlossaryTerm {
 #[serde(rename_all = "camelCase")]
 pub struct GlossaryInfo {
     pub novel_id: Option<i64>,
-    pub sheet_url: String,
-    pub synced_at: Option<String>,
-    pub columns: Vec<String>,
-    pub layout: Option<String>,
     pub terms: Vec<GlossaryTerm>,
     pub global_terms: Vec<GlossaryTerm>,
 }
@@ -127,8 +118,9 @@ fn stop_set() -> &'static HashSet<String> {
 
 // ---------- CSV ----------
 
-/// RFC 4180: quoted fields, `""` escapes, CRLF or LF, newlines inside quotes.
-pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
+/// RFC 4180 with any one-character separator: quoted fields, `""` escapes, CRLF or LF, newlines inside quotes.
+/// A tab for pasted spreadsheet cells, a comma for a CSV file.
+pub fn parse_delimited(text: &str, sep: char) -> Vec<Vec<String>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
@@ -153,7 +145,7 @@ pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
         }
         match c {
             '"' if field.is_empty() => in_quotes = true,
-            ',' => row.push(std::mem::take(&mut field)),
+            c if c == sep => row.push(std::mem::take(&mut field)),
             '\r' => {}
             '\n' => {
                 row.push(std::mem::take(&mut field));
@@ -281,51 +273,6 @@ fn classify(cell: &str) -> Option<Role> {
     } else {
         None
     }
-}
-
-/// Which sheet column (0-based) holds each field (flat and standard layouts).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ColumnMap {
-    pub source: usize,
-    pub target: usize,
-    #[serde(default)]
-    pub other: Option<usize>,
-    pub notes: Option<usize>,
-    #[serde(default)]
-    pub details: Option<usize>,
-    #[serde(default)]
-    pub chapters: Option<usize>,
-    pub category: Option<usize>,
-    pub gender: Option<usize>,
-    #[serde(default)]
-    pub swap: Option<usize>,
-}
-
-impl ColumnMap {
-    /// Category, Original Term, English, Other English, Notes, Details, Chapters, Gender, Swap.
-    fn standard() -> Self {
-        ColumnMap {
-            category: Some(0),
-            source: 1,
-            target: 2,
-            other: Some(3),
-            notes: Some(4),
-            details: Some(5),
-            chapters: Some(6),
-            gender: Some(7),
-            swap: Some(8),
-        }
-    }
-}
-
-/// What a sync stores in `glossary_sources.columns`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StoredColumns {
-    /// The columns of a flat or standard sheet; none for sectioned or unknown layouts.
-    pub map: Option<ColumnMap>,
-    pub labels: Vec<String>,
-    #[serde(default)]
-    pub layout: Option<String>,
 }
 
 /// One row read from the sheet.
@@ -470,57 +417,63 @@ fn term_from_row(row: &[String], h: &Header) -> ParsedTerm {
     }
 }
 
-/// The columns' map for flat and standard layouts, from the first header.
-fn map_of(h: &Header) -> ColumnMap {
-    ColumnMap {
-        source: h.source,
-        target: h.english,
-        other: h.other,
-        notes: h.notes,
-        details: h.details,
-        chapters: h.chapters,
-        category: h.category,
-        gender: h.gender,
-        swap: h.swap,
-    }
+/// What reading an import found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parsed {
+    pub terms: Vec<ParsedTerm>,
+    /// "standard", "flat", "sectioned" or "columns" (no header: columns guessed from the text).
+    pub layout: &'static str,
+    /// Rows that had data but neither an original nor an English.
+    pub skipped: usize,
 }
 
-fn header_labels(row: &[String], h: &Header) -> Vec<String> {
-    let label = |name: &str, i: usize| format!("{name}: {}", cell(row, i));
-    let mut labels = vec![label("Source", h.source), label("English", h.english)];
-    for (name, col) in [
-        ("Other English", h.other),
-        ("Notes", h.notes),
-        ("Details", h.details),
-        ("Chapters", h.chapters),
-        ("Category", h.category),
-        ("Gender", h.gender),
-        ("Swap", h.swap),
-    ] {
-        if let Some(i) = col {
-            labels.push(if cell(row, i).is_empty() { format!("{name}: column {}", i + 1) } else { label(name, i) });
+/// Tab-separated when the first non-empty line has tabs and at least as many as commas outside
+/// quotes (cells copied from a spreadsheet); otherwise comma-separated.
+fn delimiter_of(text: &str) -> char {
+    let line = text.trim_start_matches('\u{feff}').lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let (mut tabs, mut commas, mut quoted) = (0, 0, false);
+    for c in line.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '\t' if !quoted => tabs += 1,
+            ',' if !quoted => commas += 1,
+            _ => {}
         }
     }
-    labels
+    if tabs > 0 && tabs >= commas { '\t' } else { ',' }
 }
 
-/// CSV text -> (terms, stored columns). Handles the standard, flat and sectioned layouts,
-/// and a headerless sheet (the first CJK column is the source, the next filled one English).
-pub fn parse_sheet(csv: &str) -> AppResult<(Vec<ParsedTerm>, StoredColumns)> {
-    let rows = parse_csv(csv);
+/// CSV or TSV text -> terms. Handles the standard, flat and sectioned layouts, and a
+/// headerless table (the first CJK column is the source, the next filled one English).
+pub fn parse_import(text: &str) -> AppResult<Parsed> {
+    let rows = parse_delimited(text, delimiter_of(text));
     let mut current: Option<Header> = None;
-    let mut first: Option<(usize, Header)> = None;
+    let mut first_seen = false;
     let mut standard_like = false;
-    let mut sections: Vec<String> = Vec::new();
+    let mut sectioned = false;
     let mut terms: Vec<ParsedTerm> = Vec::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    for (n, row) in rows.iter().enumerate() {
-        if let Some(h) = read_header(row) {
-            if let Some(s) = &h.section {
-                sections.push(s.clone());
-            }
-            if first.is_none() {
-                let mut h = h.clone();
+    let mut skipped = 0;
+    let mut take = |row: &[String], h: &Header, terms: &mut Vec<ParsedTerm>| {
+        let t = term_from_row(row, h);
+        if !t.source.is_empty() || !t.target.is_empty() {
+            terms.push(t);
+        } else if row.iter().any(|c| !c.trim().is_empty()) {
+            skipped += 1;
+        }
+    };
+    for row in &rows {
+        // After a normal header row, nothing else is a header (a data row such as
+        // "Original Male Lead … No Chinese" can look like one). Sectioned sheets repeat
+        // their header with the original in the same column.
+        let header = match &current {
+            None => read_header(row),
+            Some(c) if c.section.is_some() => read_header(row).filter(|h| h.section.is_some() && h.source == c.source),
+            Some(_) => None,
+        };
+        if let Some(mut h) = header {
+            sectioned |= h.section.is_some();
+            if !first_seen {
+                first_seen = true;
                 standard_like = h.other.is_some() || h.details.is_some() || h.chapters.is_some() || h.swap.is_some();
                 if h.section.is_none() && h.details.is_none() {
                     // An unnamed column after the known ones holds details.
@@ -531,24 +484,15 @@ pub fn parse_sheet(csv: &str) -> AppResult<(Vec<ParsedTerm>, StoredColumns)> {
                         .unwrap_or(0);
                     h.details = (last + 1..row.len()).find(|&i| cell(row, i).is_empty());
                 }
-                first = Some((n, h.clone()));
-                current = Some(h);
-            } else {
-                current = Some(h);
             }
+            current = Some(h);
             continue;
         }
-        let Some(h) = &current else { continue };
-        let t = term_from_row(row, h);
-        if t.source.is_empty() && t.target.is_empty() {
-            continue;
-        }
-        if seen.insert((t.source.clone(), t.target.clone())) {
-            terms.push(t);
+        if let Some(h) = &current {
+            take(row, h, &mut terms);
         }
     }
-    if let Some((n, h)) = first {
-        let sectioned = !sections.is_empty();
+    if first_seen {
         let layout = if sectioned {
             "sectioned"
         } else if standard_like {
@@ -556,19 +500,13 @@ pub fn parse_sheet(csv: &str) -> AppResult<(Vec<ParsedTerm>, StoredColumns)> {
         } else {
             "flat"
         };
-        let mut labels = header_labels(&rows[n], &h);
-        if sectioned {
-            labels[1] = "English: first column of each section".to_string();
-            labels.push(format!("Sections: {}", sections.join(", ")));
-        }
-        let map = if sectioned { None } else { Some(map_of(&h)) };
-        return Ok((terms, StoredColumns { map, labels, layout: Some(layout.into()) }));
+        return Ok(Parsed { terms, layout, skipped });
     }
     // No header: first column with CJK text is the source, the next one with text is English.
     let sample = &rows[..rows.len().min(20)];
     let not_found = || {
         AppError::Invalid(
-            "Transtato couldn't find the original and English columns in that sheet. Give them headers like \"中文\" and \"English\".".into(),
+            "Transtato couldn't find the original and English columns. Give them headers like \"中文\" and \"English\".".into(),
         )
     };
     let width = sample.iter().map(|r| r.len()).max().ok_or_else(not_found)?;
@@ -577,74 +515,16 @@ pub fn parse_sheet(csv: &str) -> AppResult<(Vec<ParsedTerm>, StoredColumns)> {
         (source + 1..width).find(|&c| sample.iter().any(|r| !cell(r, c).is_empty())).ok_or_else(not_found)?;
     let h = Header { source, english: target, ..Default::default() };
     for row in &rows {
-        let t = term_from_row(row, &h);
-        if (!t.source.is_empty() || !t.target.is_empty()) && seen.insert((t.source.clone(), t.target.clone())) {
-            terms.push(t);
-        }
+        take(row, &h, &mut terms);
     }
-    let labels = vec![format!("Source: column {}", source + 1), format!("English: column {}", target + 1)];
-    let map = ColumnMap { source, target, other: None, notes: None, details: None, chapters: None, category: None, gender: None, swap: None };
-    Ok((terms, StoredColumns { map: Some(map), labels, layout: Some("flat".into()) }))
-}
-
-// ---------- sheet URL ----------
-
-/// (spreadsheet id, gid) from a Google Sheets link.
-pub fn parse_sheet_url(url: &str) -> Option<(String, String)> {
-    let url = url.trim();
-    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
-    if !rest.starts_with("docs.google.com/") {
-        return None;
-    }
-    let after = &rest[rest.find("/spreadsheets/d/")? + "/spreadsheets/d/".len()..];
-    let id: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-    if id.is_empty() {
-        return None;
-    }
-    let gid = url
-        .find("gid=")
-        .map(|i| url[i + 4..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
-        .filter(|g| !g.is_empty())
-        .unwrap_or_else(|| "0".to_string());
-    Some((id, gid))
-}
-
-fn export_url(id: &str, gid: &str) -> String {
-    format!("https://docs.google.com/spreadsheets/d/{id}/export?format=csv&gid={gid}")
-}
-
-async fn fetch_csv(id: &str, gid: &str) -> AppResult<String> {
-    let resp = crate::engines::http::client()
-        .get(export_url(id, gid))
-        .send()
-        .await
-        .map_err(|_| AppError::Invalid("Couldn't reach Google. Check your internet connection.".into()))?;
-    let signed_out = resp.url().host_str().is_some_and(|h| h.contains("accounts.google.com"));
-    let html = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.to_lowercase().contains("text/html"));
-    if signed_out || html || resp.status() != reqwest::StatusCode::OK {
-        return Err(AppError::Invalid(NOT_SHARED.into()));
-    }
-    let body = resp.text().await.map_err(|_| AppError::Invalid(NOT_SHARED.into()))?;
-    let head: String = body.trim_start().chars().take(15).collect::<String>().to_lowercase();
-    if head.starts_with("<!doctype") || head.starts_with("<html") {
-        return Err(AppError::Invalid(NOT_SHARED.into()));
-    }
-    Ok(body)
+    Ok(Parsed { terms, layout: "columns", skipped })
 }
 
 // ---------- storage ----------
 
 type Scope = Option<i64>;
 
-fn scope_key(scope: Scope) -> i64 {
-    scope.unwrap_or(0)
-}
-
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Row {
     id: i64,
     novel_id: Option<i64>,
@@ -657,7 +537,6 @@ struct Row {
     details: String,
     chapters: String,
     gender: String,
-    origin: String,
     swap: String,
 }
 
@@ -671,7 +550,7 @@ impl Row {
 }
 
 const ROW_COLS: &str =
-    "id, novel_id, category, source, aliases, target, other_targets, notes, details, chapters, gender, origin, swap";
+    "id, novel_id, category, source, aliases, target, other_targets, notes, details, chapters, gender, swap";
 
 fn json_list(s: &str) -> Vec<String> {
     serde_json::from_str(s).unwrap_or_default()
@@ -694,8 +573,7 @@ fn row_of(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         details: r.get(8)?,
         chapters: r.get(9)?,
         gender: r.get(10)?,
-        origin: r.get(11)?,
-        swap: r.get(12)?,
+        swap: r.get(11)?,
     })
 }
 
@@ -707,16 +585,8 @@ fn get_row(conn: &Connection, id: i64) -> AppResult<Row> {
 
 fn load_rows(conn: &Connection, scope: Scope) -> AppResult<Vec<Row>> {
     let mut stmt =
-        conn.prepare(&format!("SELECT {ROW_COLS} FROM glossary_terms WHERE novel_id IS ?1 ORDER BY source, id"))?;
+        conn.prepare(&format!("SELECT {ROW_COLS} FROM glossary_terms WHERE novel_id IS ?1 ORDER BY source = '', source, target, id"))?;
     Ok(stmt.query_map([scope], row_of)?.collect::<Result<Vec<_>, _>>()?)
-}
-
-fn stored_columns(conn: &Connection, scope: Scope) -> Option<StoredColumns> {
-    let json: String = conn
-        .query_row("SELECT columns FROM glossary_sources WHERE scope = ?1", [scope_key(scope)], |r| r.get(0))
-        .optional()
-        .ok()??;
-    serde_json::from_str(&json).ok()
 }
 
 /// The setting `glossarySwap`: only a stored `false` (or "false") turns swapping off.
@@ -726,11 +596,6 @@ pub fn swap_enabled(conn: &Connection) -> bool {
         Ok(Some(serde_json::Value::String(s))) => s.trim() != "false",
         _ => true,
     }
-}
-
-fn swap_overrides(conn: &Connection, scope: Scope) -> AppResult<HashMap<String, String>> {
-    let mut stmt = conn.prepare("SELECT source_norm, swap FROM glossary_swap WHERE scope = ?1")?;
-    Ok(stmt.query_map([scope_key(scope)], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<HashMap<_, _>, _>>()?)
 }
 
 // ---------- analysis: checks, conflicts, swap rule ----------
@@ -744,7 +609,7 @@ struct Analysed {
     swaps_now: bool,
 }
 
-fn analyse(rows: Vec<Row>, overrides: &HashMap<String, String>, enabled: bool) -> Vec<Analysed> {
+fn analyse(rows: Vec<Row>, enabled: bool) -> Vec<Analysed> {
     let norms: Vec<Vec<String>> = rows
         .iter()
         .map(|r| {
@@ -790,11 +655,7 @@ fn analyse(rows: Vec<Row>, overrides: &HashMap<String, String>, enabled: bool) -
         .zip(conflicts)
         .map(|((row, norms), conflicts)| {
             let common = norms.iter().any(|n| stop_set().contains(n));
-            let swap = if row.origin == "sheet" {
-                overrides.get(&normalise(&row.source)).cloned().unwrap_or_else(|| row.swap.clone())
-            } else {
-                row.swap.clone()
-            };
+            let swap = row.swap.clone();
             let matchable = !row.source.is_empty() && !row.target.is_empty();
             let auto = !row.category.eq_ignore_ascii_case("system message")
                 && row.other_targets.is_empty()
@@ -814,7 +675,7 @@ fn analyse(rows: Vec<Row>, overrides: &HashMap<String, String>, enabled: bool) -
 }
 
 fn analyse_scope(conn: &Connection, scope: Scope) -> AppResult<Vec<Analysed>> {
-    Ok(analyse(load_rows(conn, scope)?, &swap_overrides(conn, scope)?, swap_enabled(conn)))
+    Ok(analyse(load_rows(conn, scope)?, swap_enabled(conn)))
 }
 
 fn norm_set(list: &[Analysed]) -> HashSet<&str> {
@@ -860,7 +721,6 @@ fn view(a: &Analysed, overrides_global: bool, overridden: bool) -> GlossaryTerm 
         details: r.details.clone(),
         chapters: r.chapters.clone(),
         gender: r.gender.clone(),
-        origin: r.origin.clone(),
         swap: a.swap.clone(),
         swaps_now: a.swaps_now && !overridden,
         checks,
@@ -870,13 +730,6 @@ fn view(a: &Analysed, overrides_global: bool, overridden: bool) -> GlossaryTerm 
 }
 
 pub fn get_info(conn: &Connection, scope: Scope) -> AppResult<GlossaryInfo> {
-    let (sheet_url, synced_at) = conn
-        .query_row("SELECT sheet_url, synced_at FROM glossary_sources WHERE scope = ?1", [scope_key(scope)], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-        })
-        .optional()?
-        .unwrap_or_default();
-    let stored = stored_columns(conn, scope);
     let own = analyse_scope(conn, scope)?;
     let (terms, global_terms) = if scope.is_some() {
         let global = analyse_scope(conn, None)?;
@@ -889,10 +742,6 @@ pub fn get_info(conn: &Connection, scope: Scope) -> AppResult<GlossaryInfo> {
     };
     Ok(GlossaryInfo {
         novel_id: scope,
-        sheet_url,
-        synced_at,
-        columns: stored.as_ref().map(|c| c.labels.clone()).unwrap_or_default(),
-        layout: stored.and_then(|c| c.layout),
         terms,
         global_terms,
     })
@@ -903,116 +752,9 @@ fn term_view(conn: &Connection, id: i64) -> AppResult<GlossaryTerm> {
     get_info(conn, scope)?.terms.into_iter().find(|t| t.id == id).ok_or_else(|| AppError::NotFound("That term".into()))
 }
 
-fn set_sheet(conn: &Connection, scope: Scope, url: &str) -> AppResult<()> {
-    let url = url.trim();
-    if !url.is_empty() && parse_sheet_url(url).is_none() {
-        return Err(AppError::Invalid(NOT_A_SHEET.into()));
-    }
-    // A new link means new columns and an unsynced state; old sheet terms stay until the next sync.
-    conn.execute(
-        "INSERT INTO glossary_sources (scope, sheet_url) VALUES (?1, ?2) \
-         ON CONFLICT(scope) DO UPDATE SET sheet_url = ?2, synced_at = NULL, columns = '[]'",
-        params![scope_key(scope), url],
-    )?;
-    Ok(())
-}
-
 const INSERT_TERM: &str = "INSERT INTO glossary_terms \
     (novel_id, category, source, aliases, target, other_targets, notes, details, chapters, gender, origin, swap) \
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
-
-/// Replaces the scope's sheet terms with `terms`, keeps local terms (dropping any whose
-/// source is now in the sheet), and records the sync time and detected columns.
-pub fn apply_sync(conn: &mut Connection, scope: Scope, terms: &[ParsedTerm], cols: &StoredColumns) -> AppResult<()> {
-    let tx = conn.transaction()?;
-    tx.execute("DELETE FROM glossary_terms WHERE novel_id IS ?1 AND origin = 'sheet'", [scope])?;
-    let mut sheet_forms: HashSet<String> = HashSet::new();
-    for t in terms {
-        tx.execute(
-            INSERT_TERM,
-            params![
-                scope,
-                t.category,
-                t.source,
-                to_json(&t.aliases),
-                t.target,
-                to_json(&t.other_targets),
-                t.notes,
-                t.details,
-                t.chapters,
-                t.gender,
-                "sheet",
-                t.swap
-            ],
-        )?;
-        for s in std::iter::once(&t.source).chain(&t.aliases).filter(|s| !s.is_empty()) {
-            sheet_forms.insert(normalise(s));
-        }
-    }
-    let dupes: Vec<i64> = load_rows(&tx, scope)?
-        .into_iter()
-        .filter(|r| r.origin == "local" && !r.source.is_empty() && sheet_forms.contains(&normalise(&r.source)))
-        .map(|r| r.id)
-        .collect();
-    for id in dupes {
-        tx.execute("DELETE FROM glossary_terms WHERE id = ?1", [id])?;
-    }
-    let json = serde_json::to_string(cols).map_err(|e| AppError::Invalid(e.to_string()))?;
-    tx.execute(
-        "UPDATE glossary_sources SET synced_at = datetime('now'), columns = ?2 WHERE scope = ?1",
-        params![scope_key(scope), json],
-    )?;
-    tx.commit()?;
-    Ok(())
-}
-
-fn tsv_clean(s: &str) -> String {
-    s.replace(['\t', '\r', '\n'], " ")
-}
-
-/// Local terms as tab-separated rows in the sheet's column order (the standard order for
-/// sectioned or unknown layouts).
-pub fn export_terms(conn: &Connection, scope: Scope) -> AppResult<String> {
-    let map = stored_columns(conn, scope).and_then(|c| c.map).unwrap_or_else(ColumnMap::standard);
-    let slots = [
-        Some(map.source),
-        Some(map.target),
-        map.other,
-        map.notes,
-        map.details,
-        map.chapters,
-        map.category,
-        map.gender,
-        map.swap,
-    ];
-    let width = slots.iter().flatten().max().map_or(0, |m| m + 1);
-    let lines: Vec<String> = load_rows(conn, scope)?
-        .iter()
-        .filter(|r| r.origin == "local")
-        .map(|r| {
-            let spellings = std::iter::once(r.source.clone()).chain(r.aliases.iter().cloned()).collect::<Vec<_>>().join(" / ");
-            let (target, other) = if map.other.is_some() {
-                (r.target.clone(), r.other_targets.join(" / "))
-            } else {
-                (std::iter::once(r.target.clone()).chain(r.other_targets.iter().cloned()).collect::<Vec<_>>().join(" / "), String::new())
-            };
-            let swap = match r.swap.as_str() {
-                "on" => "Yes",
-                "off" => "No",
-                _ => "",
-            };
-            let values = [&spellings, &target, &other, &r.notes, &r.details, &r.chapters, &r.category, &r.gender, &swap.to_string()];
-            let mut cells = vec![String::new(); width];
-            for (slot, v) in slots.iter().zip(values) {
-                if let Some(i) = slot {
-                    cells[*i] = tsv_clean(v);
-                }
-            }
-            cells.join("\t")
-        })
-        .collect();
-    Ok(lines.join("\n"))
-}
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'local', ?11)";
 
 struct Clean {
     category: String,
@@ -1062,23 +804,14 @@ pub fn add_term(conn: &Connection, scope: Scope, term: &NewTerm) -> AppResult<Gl
             t.details,
             t.chapters,
             t.gender,
-            "local",
             "auto"
         ],
     )?;
     term_view(conn, conn.last_insert_rowid())
 }
 
-fn require_local(conn: &Connection, id: i64) -> AppResult<Row> {
-    let row = get_row(conn, id)?;
-    if row.origin != "local" {
-        return Err(AppError::Invalid(SHEET_TERM.into()));
-    }
-    Ok(row)
-}
-
 pub fn update_term(conn: &Connection, id: i64, term: &NewTerm) -> AppResult<GlossaryTerm> {
-    require_local(conn, id)?;
+    get_row(conn, id)?;
     let t = clean_new(term)?;
     conn.execute(
         "UPDATE glossary_terms SET category = ?2, source = ?3, aliases = ?4, target = ?5, other_targets = ?6, \
@@ -1100,7 +833,7 @@ pub fn update_term(conn: &Connection, id: i64, term: &NewTerm) -> AppResult<Glos
 }
 
 pub fn delete_term(conn: &Connection, id: i64) -> AppResult<()> {
-    require_local(conn, id)?;
+    get_row(conn, id)?;
     conn.execute("DELETE FROM glossary_terms WHERE id = ?1", [id])?;
     Ok(())
 }
@@ -1109,21 +842,13 @@ pub fn set_swap(conn: &Connection, id: i64, swap: &str) -> AppResult<GlossaryTer
     if !matches!(swap, "auto" | "on" | "off") {
         return Err(AppError::Invalid("Swap must be auto, on or off.".into()));
     }
-    let row = get_row(conn, id)?;
-    if row.origin == "local" {
-        conn.execute("UPDATE glossary_terms SET swap = ?2 WHERE id = ?1", params![id, swap])?;
-    } else {
-        conn.execute(
-            "INSERT INTO glossary_swap (scope, source_norm, swap) VALUES (?1, ?2, ?3) \
-             ON CONFLICT(scope, source_norm) DO UPDATE SET swap = ?3",
-            params![scope_key(row.novel_id), normalise(&row.source), swap],
-        )?;
-    }
+    get_row(conn, id)?;
+    conn.execute("UPDATE glossary_terms SET swap = ?2 WHERE id = ?1", params![id, swap])?;
     term_view(conn, id)
 }
 
 pub fn move_term(conn: &Connection, id: i64, scope: Scope) -> AppResult<GlossaryTerm> {
-    require_local(conn, id)?;
+    get_row(conn, id)?;
     if let Some(n) = scope {
         let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM novels WHERE id = ?1)", [n], |r| r.get(0))?;
         if !exists {
@@ -1132,6 +857,258 @@ pub fn move_term(conn: &Connection, id: i64, scope: Scope) -> AppResult<Glossary
     }
     conn.execute("UPDATE glossary_terms SET novel_id = ?2 WHERE id = ?1", params![id, scope])?;
     term_view(conn, id)
+}
+
+// ---------- import and export ----------
+
+/// What an import did to the glossary.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    pub added: usize,
+    pub updated: usize,
+    /// Rows with data but no original and no English.
+    pub skipped: usize,
+    /// "standard", "flat", "sectioned" or "columns".
+    pub layout: String,
+}
+
+/// `existing` plus each `" | "`-separated part of `imported` it doesn't already have.
+fn merge_text(existing: &str, imported: &str) -> String {
+    let mut out = existing.to_string();
+    for part in imported.split(" | ").map(str::trim).filter(|p| !p.is_empty()) {
+        if out.is_empty() {
+            out = part.to_string();
+        } else if !out.split(" | ").any(|p| p.trim() == part) {
+            out.push_str(" | ");
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+fn norms_of(row: &Row) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for s in row.spellings() {
+        let n = normalise(s);
+        if !v.contains(&n) {
+            v.push(n);
+        }
+    }
+    v
+}
+
+/// Where each normalised spelling is, and the terms with no original (by their English).
+#[derive(Default)]
+struct Lookup {
+    by_norm: HashMap<String, Vec<usize>>,
+    no_source: HashMap<String, Vec<usize>>,
+}
+
+impl Lookup {
+    fn add(&mut self, i: usize, row: &Row) {
+        if row.source.is_empty() {
+            self.no_source.entry(row.target.to_lowercase()).or_default().push(i);
+        }
+        for n in norms_of(row) {
+            self.by_norm.entry(n).or_default().push(i);
+        }
+    }
+
+    /// The existing term an imported row belongs to: the same spelling, preferring the one
+    /// with the same English; a row with no original matches one with no original and that English.
+    fn find(&self, rows: &[Row], t: &ParsedTerm) -> Option<usize> {
+        let mut found: Vec<usize> = Vec::new();
+        if t.source.is_empty() {
+            found.extend(self.no_source.get(&t.target.to_lowercase()).into_iter().flatten());
+        } else {
+            for s in std::iter::once(&t.source).chain(&t.aliases) {
+                found.extend(self.by_norm.get(&normalise(s)).into_iter().flatten());
+            }
+        }
+        found
+            .iter()
+            .copied()
+            .find(|&i| !t.target.is_empty() && rows[i].target.to_lowercase() == t.target.to_lowercase())
+            .or_else(|| found.first().copied())
+    }
+}
+
+/// Folds an imported row into an existing term without losing anything it had.
+fn merge_into(row: &mut Row, t: &ParsedTerm) {
+    if !t.target.is_empty() {
+        // A different English becomes the main one; the old one is kept as an option.
+        let old = std::mem::replace(&mut row.target, t.target.clone());
+        if !old.is_empty() && !old.eq_ignore_ascii_case(&t.target) && !row.other_targets.contains(&old) {
+            row.other_targets.push(old);
+        }
+    }
+    for o in &t.other_targets {
+        if !row.other_targets.contains(o) {
+            row.other_targets.push(o.clone());
+        }
+    }
+    let main = row.target.clone();
+    row.other_targets.retain(|o| *o != main);
+    let mut known = norms_of(row);
+    for s in std::iter::once(&t.source).chain(&t.aliases).filter(|s| !s.is_empty()) {
+        let n = normalise(s);
+        if !known.contains(&n) {
+            known.push(n);
+            row.aliases.push(s.clone());
+        }
+    }
+    row.category = merge_text(&row.category, &t.category);
+    row.notes = merge_text(&row.notes, &t.notes);
+    row.details = merge_text(&row.details, &t.details);
+    row.chapters = merge_text(&row.chapters, &t.chapters);
+    row.gender = merge_text(&row.gender, &t.gender);
+    if t.swap != "auto" {
+        row.swap = t.swap.clone();
+    }
+}
+
+fn row_from(scope: Scope, t: &ParsedTerm) -> Row {
+    Row {
+        id: 0,
+        novel_id: scope,
+        category: t.category.clone(),
+        source: t.source.clone(),
+        aliases: t.aliases.clone(),
+        target: t.target.clone(),
+        other_targets: t.other_targets.clone(),
+        notes: t.notes.clone(),
+        details: t.details.clone(),
+        chapters: t.chapters.clone(),
+        gender: t.gender.clone(),
+        swap: t.swap.clone(),
+    }
+}
+
+fn check_scope(conn: &Connection, scope: Scope) -> AppResult<()> {
+    if let Some(n) = scope {
+        let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM novels WHERE id = ?1)", [n], |r| r.get(0))?;
+        if !exists {
+            return Err(AppError::NotFound("That novel".into()));
+        }
+    }
+    Ok(())
+}
+
+/// Reads CSV or TSV text and merges its rows into the scope's glossary.
+pub fn import_text(conn: &mut Connection, scope: Scope, text: &str) -> AppResult<ImportResult> {
+    check_scope(conn, scope)?;
+    let parsed = parse_import(text)?;
+    let mut rows = load_rows(conn, scope)?;
+    let mut lookup = Lookup::default();
+    for (i, r) in rows.iter().enumerate() {
+        lookup.add(i, r);
+    }
+    let before = rows.len();
+    let originals = rows.clone();
+    for t in &parsed.terms {
+        match lookup.find(&rows, t) {
+            Some(i) => {
+                merge_into(&mut rows[i], t);
+                let r = rows[i].clone();
+                lookup.add(i, &r);
+            }
+            None => {
+                rows.push(row_from(scope, t));
+                let i = rows.len() - 1;
+                let r = rows[i].clone();
+                lookup.add(i, &r);
+            }
+        }
+    }
+    // Only terms that end up different count, however many import rows folded into them.
+    let changed: Vec<usize> = (0..before).filter(|&i| rows[i] != originals[i]).collect();
+    let tx = conn.transaction()?;
+    for &i in &changed {
+        let r = &rows[i];
+        tx.execute(
+            "UPDATE glossary_terms SET category = ?2, source = ?3, aliases = ?4, target = ?5, other_targets = ?6, \
+             notes = ?7, details = ?8, chapters = ?9, gender = ?10, swap = ?11, updated_at = datetime('now') WHERE id = ?1",
+            params![
+                r.id,
+                r.category,
+                r.source,
+                to_json(&r.aliases),
+                r.target,
+                to_json(&r.other_targets),
+                r.notes,
+                r.details,
+                r.chapters,
+                r.gender,
+                r.swap
+            ],
+        )?;
+    }
+    for r in &rows[before..] {
+        tx.execute(
+            INSERT_TERM,
+            params![
+                scope,
+                r.category,
+                r.source,
+                to_json(&r.aliases),
+                r.target,
+                to_json(&r.other_targets),
+                r.notes,
+                r.details,
+                r.chapters,
+                r.gender,
+                r.swap
+            ],
+        )?;
+    }
+    tx.commit()?;
+    Ok(ImportResult {
+        added: rows.len() - before,
+        updated: changed.len(),
+        skipped: parsed.skipped,
+        layout: parsed.layout.to_string(),
+    })
+}
+
+fn read_text_file(path: &str) -> AppResult<String> {
+    let bytes = std::fs::read(path)?;
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(&bytes);
+    String::from_utf8(bytes.to_vec()).map_err(|_| {
+        AppError::Invalid(
+            "This file isn't saved as UTF-8 text. In Google Sheets or Excel, export it as CSV (UTF-8), then try again."
+                .into(),
+        )
+    })
+}
+
+pub const EXPORT_HEADER: [&str; 9] =
+    ["Category", "Original Term", "English", "Other English", "Notes", "Details", "Chapters", "Gender", "Swap"];
+
+fn csv_cell(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+}
+
+/// The scope's own terms as CSV in the standard layout (no BOM), and how many rows.
+pub fn export_csv(conn: &Connection, scope: Scope) -> AppResult<(String, usize)> {
+    let rows = load_rows(conn, scope)?;
+    let mut out = EXPORT_HEADER.join(",");
+    out.push_str("\r\n");
+    for r in &rows {
+        let spellings = r.spellings().join(" / ");
+        let others = r.other_targets.join(" / ");
+        let swap = match r.swap.as_str() {
+            "on" => "On",
+            "off" => "Off",
+            _ => "",
+        };
+        let cells = [&r.category, &spellings, &r.target, &others, &r.notes, &r.details, &r.chapters, &r.gender];
+        let mut line: Vec<String> = cells.iter().map(|c| csv_cell(c)).collect();
+        line.push(swap.to_string());
+        out.push_str(&line.join(","));
+        out.push_str("\r\n");
+    }
+    Ok((out, rows.len()))
 }
 
 // ---------- matching and applying terms ----------
@@ -1346,63 +1323,46 @@ pub fn union(lists: &[&Vec<&GlossEntry>]) -> Vec<GlossEntry> {
 
 // ---------- commands ----------
 
+fn check_scope_and_export(db: &Db, scope: Scope, path: &str) -> AppResult<usize> {
+    let (text, n) = db.with(|c| {
+        check_scope(c, scope)?;
+        export_csv(c, scope)
+    })?;
+    std::fs::write(path, format!("\u{feff}{text}"))?;
+    Ok(n)
+}
+
 #[tauri::command]
 pub async fn get_glossary(db: tauri::State<'_, Db>, novel_id: Option<i64>) -> Result<GlossaryInfo, AppError> {
     db.with(|c| get_info(c, novel_id))
 }
 
 #[tauri::command]
-pub async fn set_glossary_sheet(
+pub async fn import_glossary_text(
     db: tauri::State<'_, Db>,
     novel_id: Option<i64>,
-    url: String,
-) -> Result<GlossaryInfo, AppError> {
-    db.with(|c| {
-        set_sheet(c, novel_id, &url)?;
-        get_info(c, novel_id)
-    })
-}
-
-async fn sync(db: &Db, scope: Scope) -> AppResult<GlossaryInfo> {
-    let url: String = db.with(|c| {
-        Ok(c.query_row("SELECT sheet_url FROM glossary_sources WHERE scope = ?1", [scope_key(scope)], |r| r.get(0))
-            .optional()?
-            .unwrap_or_default())
-    })?;
-    let (id, gid) = parse_sheet_url(&url).ok_or_else(|| AppError::Invalid("Add the sheet's link first.".into()))?;
-    let csv = fetch_csv(&id, &gid).await?;
-    let (terms, cols) = parse_sheet(&csv)?;
-    db.with(|c| {
-        apply_sync(c, scope, &terms, &cols)?;
-        get_info(c, scope)
-    })
+    text: String,
+) -> Result<ImportResult, AppError> {
+    db.with(|c| import_text(c, novel_id, &text))
 }
 
 #[tauri::command]
-pub async fn sync_glossary(db: tauri::State<'_, Db>, novel_id: Option<i64>) -> Result<GlossaryInfo, AppError> {
-    sync(&db, novel_id).await
-}
-
-fn is_stale(conn: &Connection, scope: Scope) -> AppResult<bool> {
-    Ok(conn
-        .query_row(
-            "SELECT sheet_url <> '' AND (synced_at IS NULL OR synced_at < datetime('now', '-15 minutes')) \
-             FROM glossary_sources WHERE scope = ?1",
-            [scope_key(scope)],
-            |r| r.get::<_, bool>(0),
-        )
-        .optional()?
-        .unwrap_or(false))
+pub async fn import_glossary_file(
+    db: tauri::State<'_, Db>,
+    novel_id: Option<i64>,
+    path: String,
+) -> Result<ImportResult, AppError> {
+    let text = read_text_file(&path)?;
+    db.with(|c| import_text(c, novel_id, &text))
 }
 
 #[tauri::command]
-pub async fn sync_glossary_if_stale(db: tauri::State<'_, Db>, novel_id: i64) -> Result<(), AppError> {
-    for scope in [None, Some(novel_id)] {
-        if db.with(|c| is_stale(c, scope)).unwrap_or(false) {
-            let _ = sync(&db, scope).await;
-        }
-    }
-    Ok(())
+pub async fn export_glossary_file(
+    db: tauri::State<'_, Db>,
+    novel_id: Option<i64>,
+    path: String,
+) -> Result<usize, AppError> {
+    check_scope_and_export(&db, novel_id, &path)
 }
 
 #[tauri::command]
@@ -1438,17 +1398,12 @@ pub async fn move_glossary_term(
     db.with(|c| move_term(c, id, novel_id))
 }
 
-#[tauri::command]
-pub async fn export_new_terms(db: tauri::State<'_, Db>, novel_id: Option<i64>) -> Result<String, AppError> {
-    db.with(|c| export_terms(c, novel_id))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn csv(s: &str) -> Vec<Vec<String>> {
-        parse_csv(s)
+        parse_delimited(s, ',')
     }
 
     fn entry(s: &str, t: &str) -> GlossEntry {
@@ -1487,10 +1442,9 @@ mod tests {
                     Location,天牢,Sky Prison,,,,35,,Yes,\n\
                     Concept,通讯符,Transmission Talisman,Talisman / Charm,Calls,Detail text,\"5, 6\",,No,\n\
                     Character,甲 / 乙,Jia,,,,,male,,";
-        let (terms, cols) = parse_sheet(text).unwrap();
-        assert_eq!(cols.layout.as_deref(), Some("standard"));
-        let m = cols.map.as_ref().unwrap();
-        assert_eq!((m.category, m.source, m.target, m.other, m.swap), (Some(0), 1, 2, Some(3), Some(8)));
+        let p = parse_import(text).unwrap();
+        let (terms, layout) = (p.terms, p.layout);
+        assert_eq!(layout, "standard");
         assert_eq!(terms.len(), 3);
         assert_eq!(terms[0].category, "Location");
         assert_eq!(terms[0].swap, "on");
@@ -1505,12 +1459,12 @@ mod tests {
         let text = "Category,Original Term,English Translation,Notes,\n\
                     Character,李甲,Li Jia,The hero,\"Li Jia ran. Li Jia hid.\"\n\
                     Concept,系统,System,The entity,";
-        let (terms, cols) = parse_sheet(text).unwrap();
-        assert_eq!(cols.layout.as_deref(), Some("flat"));
+        let p = parse_import(text).unwrap();
+        let (terms, layout) = (p.terms, p.layout);
+        assert_eq!(layout, "flat");
         assert_eq!(terms.len(), 2);
         assert_eq!(terms[0].details, "Li Jia ran. Li Jia hid.");
         assert_eq!(terms[0].notes, "The hero");
-        assert_eq!(cols.map.unwrap().details, Some(4));
     }
 
     #[test]
@@ -1531,9 +1485,9 @@ mod tests {
                     Mission Reminder,6,\"Mission 1 done.\",任务一完成\n\
                     Monsters,Chapters,Characteristics,Chinese Name\n\
                     Siren,59,,缠女";
-        let (terms, cols) = parse_sheet(text).unwrap();
-        assert_eq!(cols.layout.as_deref(), Some("sectioned"));
-        assert!(cols.map.is_none());
+        let p = parse_import(text).unwrap();
+        let (terms, layout) = (p.terms, p.layout);
+        assert_eq!(layout, "sectioned");
         let by = |t: &str| terms.iter().find(|x| x.target == t).unwrap();
         assert_eq!(by("Ling A").category, "Character");
         assert_eq!(by("Ling A").notes, "Original Female lead");
@@ -1555,60 +1509,57 @@ mod tests {
     #[test]
     fn data_rows_are_not_mistaken_for_headers() {
         let text = "Characters,Chapters,Characteristics,Chinese Name\nAA,1,Original villain,甲甲\nBB,2,,乙乙";
-        let (terms, _) = parse_sheet(text).unwrap();
+        let terms = parse_import(text).unwrap().terms;
         assert_eq!(terms.len(), 2);
     }
 
     #[test]
     fn header_detection_other_names() {
-        let (terms, cols) = parse_sheet(" 原文 ,译名,备注\n林凡,Lin Fan,x").unwrap();
-        assert_eq!((terms[0].source.as_str(), terms[0].notes.as_str()), ("林凡", "x"));
-        assert_eq!(cols.labels[2], "Notes: 备注");
-        let (terms, _) = parse_sheet("RAW,Translation\n林凡,Lin Fan").unwrap();
-        assert_eq!(terms.len(), 1);
-        let (terms, cols) = parse_sheet("\u{feff}Chinese Name,Pinyin,English Name,Notes\n林凡,lin fan,Lin Fan,hi").unwrap();
-        assert_eq!((terms[0].target.as_str(), terms[0].notes.as_str()), ("Lin Fan", "hi"));
-        assert_eq!(cols.labels[0], "Source: Chinese Name");
+        let t = parse_import(" 原文 ,译名,备注\n林凡,Lin Fan,x").unwrap().terms;
+        assert_eq!((t[0].source.as_str(), t[0].notes.as_str()), ("林凡", "x"));
+        assert_eq!(parse_import("RAW,Translation\n林凡,Lin Fan").unwrap().terms.len(), 1);
+        let t = parse_import("\u{feff}Chinese Name,Pinyin,English Name,Notes\n林凡,lin fan,Lin Fan,hi").unwrap().terms;
+        assert_eq!((t[0].target.as_str(), t[0].notes.as_str()), ("Lin Fan", "hi"));
     }
 
     #[test]
     fn headerless_cjk_fallback() {
-        let (terms, cols) = parse_sheet("1,林凡,,Lin Fan\n2,魔教,,Demon Sect\n").unwrap();
-        assert_eq!(terms.len(), 2);
-        assert_eq!(terms[0].target, "Lin Fan");
-        let m = cols.map.unwrap();
-        assert_eq!((m.source, m.target), (1, 3));
-        assert!(parse_sheet("hello,world").is_err());
-        assert!(parse_sheet("foo,bar\n1,2").is_err());
+        let p = parse_import("1,林凡,,Lin Fan\n2,魔教,,Demon Sect\n").unwrap();
+        assert_eq!((p.terms.len(), p.layout), (2, "columns"));
+        assert_eq!(p.terms[0].target, "Lin Fan");
+        assert!(parse_import("hello,world").is_err());
+        assert!(parse_import("foo,bar\n1,2").is_err());
+        assert!(parse_import("").is_err());
     }
 
     #[test]
-    fn rows_keep_one_sided_and_drop_exact_duplicates() {
-        let (terms, _) = parse_sheet("中文,English\n林凡,Lin Fan\n,Nobody\n魔教,\n林凡,Lin Fan\n林凡,Other\n").unwrap();
-        let view: Vec<(&str, &str)> = terms.iter().map(|t| (t.source.as_str(), t.target.as_str())).collect();
-        assert_eq!(view, vec![("林凡", "Lin Fan"), ("", "Nobody"), ("魔教", ""), ("林凡", "Other")]);
+    fn rows_keep_one_sided_and_count_empty_ones_as_skipped() {
+        let p = parse_import("中文,English,Notes\n林凡,Lin Fan,\n,Nobody,\n魔教,,\n,,only a note\n\n,,\n林凡,Lin Fan,\n").unwrap();
+        let view: Vec<(&str, &str)> = p.terms.iter().map(|t| (t.source.as_str(), t.target.as_str())).collect();
+        assert_eq!(view, vec![("林凡", "Lin Fan"), ("", "Nobody"), ("魔教", ""), ("林凡", "Lin Fan")]);
+        assert_eq!(p.skipped, 1);
     }
 
     #[test]
-    fn sheet_urls() {
-        let id = "1AbC-d_E";
-        let base = format!("https://docs.google.com/spreadsheets/d/{id}/edit");
-        assert_eq!(parse_sheet_url(&base), Some((id.into(), "0".into())));
-        assert_eq!(parse_sheet_url(&format!("{base}?gid=123&usp=sharing")), Some((id.into(), "123".into())));
-        assert_eq!(parse_sheet_url(&format!("{base}#gid=456")), Some((id.into(), "456".into())));
-        assert_eq!(parse_sheet_url("https://example.com/spreadsheets/d/abc/edit"), None);
-        assert_eq!(parse_sheet_url("not a url"), None);
-        assert_eq!(parse_sheet_url("https://docs.google.com/document/d/abc/edit"), None);
+    fn pasted_spreadsheet_cells_are_tab_separated() {
+        let tsv = "Category\tOriginal Term\tEnglish\tNotes\nCharacter\t林凡\tLin Fan\t\"likes tea, a lot\"\n";
+        let p = parse_import(tsv).unwrap();
+        assert_eq!(p.terms.len(), 1);
+        assert_eq!((p.terms[0].category.as_str(), p.terms[0].notes.as_str()), ("Character", "likes tea, a lot"));
+        // A comma-separated header with a tab inside a quoted cell stays CSV.
+        assert_eq!(delimiter_of("\"a\tb\",Original Term,English\n"), ',');
+        assert_eq!(delimiter_of("\n\nA\tB"), '\t');
+        assert_eq!(delimiter_of("A,B\tC,D"), ',');
     }
 
     #[test]
     fn traditional_and_simplified_match_each_other() {
-        // Sheet has Traditional 慕瑤, the raw text has Simplified 慕瑶.
+        // The glossary has Traditional 慕瑤, the raw text has Simplified 慕瑶.
         let g = glossary_of(vec![entry("慕瑤", "Mu Yao")]);
         let m = find(&g, "「慕瑶」说话");
         assert_eq!(m.terms.len(), 1);
         assert_eq!(substitute(&m), "「Mu Yao」说话");
-        // And the other way round: Simplified in the sheet, Traditional in the raw.
+        // And the other way round: Simplified in the glossary, Traditional in the raw.
         let g = glossary_of(vec![entry("慕瑶", "Mu Yao")]);
         assert_eq!(substitute(&find(&g, "說：慕瑤來了")), "說：Mu Yao來了");
         assert_eq!(normalise("慕瑤"), "慕瑶");
@@ -1697,83 +1648,8 @@ mod tests {
         c
     }
 
-    fn pt(s: &str, t: &str) -> ParsedTerm {
-        ParsedTerm { source: s.into(), target: t.into(), swap: "auto".into(), ..Default::default() }
-    }
-
     fn nt(s: &str, t: &str) -> NewTerm {
         NewTerm { source: s.into(), target: t.into(), ..Default::default() }
-    }
-
-    fn cols() -> StoredColumns {
-        StoredColumns { map: Some(ColumnMap::standard()), labels: vec!["Source: 中文".into()], layout: Some("standard".into()) }
-    }
-
-    const URL: &str = "https://docs.google.com/spreadsheets/d/abc/edit";
-
-    #[test]
-    fn sync_replaces_sheet_keeps_local_drops_duplicates() {
-        let mut c = db_with_novels();
-        set_sheet(&c, Some(1), URL).unwrap();
-        apply_sync(&mut c, Some(1), &[pt("林凡", "Lin Fan"), pt("魔教", "Demon Sect")], &cols()).unwrap();
-        add_term(&c, Some(1), &nt("天道", "Heaven")).unwrap();
-        add_term(&c, Some(1), &nt("劍", "Sword")).unwrap();
-        // Next sync: 魔教 gone, 剑 (Simplified) now in the sheet so the local 劍 is dropped, 林凡 changed.
-        apply_sync(&mut c, Some(1), &[pt("林凡", "Lin Fan II"), pt("剑", "Blade")], &cols()).unwrap();
-        let info = get_info(&c, Some(1)).unwrap();
-        let view: Vec<(&str, &str, &str)> =
-            info.terms.iter().map(|t| (t.source.as_str(), t.target.as_str(), t.origin.as_str())).collect();
-        assert_eq!(view.len(), 3);
-        assert!(view.contains(&("林凡", "Lin Fan II", "sheet")));
-        assert!(view.contains(&("剑", "Blade", "sheet")));
-        assert!(view.contains(&("天道", "Heaven", "local")));
-        assert!(info.synced_at.is_some());
-        assert_eq!(info.columns, vec!["Source: 中文"]);
-        assert_eq!(info.layout.as_deref(), Some("standard"));
-        assert!(info.global_terms.is_empty());
-    }
-
-    #[test]
-    fn local_term_rules() {
-        let mut c = db_with_novels();
-        assert!(add_term(&c, Some(1), &nt(" ", "x")).is_err());
-        assert!(add_term(&c, Some(1), &nt("x", "")).is_err());
-        let t = add_term(&c, Some(1), &nt(" 剑 / 劍 ", " Sword / Blade ")).unwrap();
-        assert_eq!((t.source.as_str(), t.target.as_str(), t.origin.as_str(), t.scope.as_str()), ("剑", "Sword", "local", "novel"));
-        assert_eq!((t.aliases.clone(), t.other_targets.clone()), (vec!["劍".to_string()], vec!["Blade".to_string()]));
-        let u = update_term(&c, t.id, &nt("剑", "Blade")).unwrap();
-        assert_eq!((u.target.as_str(), u.other_targets.len()), ("Blade", 0));
-        set_sheet(&c, Some(1), URL).unwrap();
-        apply_sync(&mut c, Some(1), &[pt("魔教", "Demon Sect")], &cols()).unwrap();
-        let sheet_id = get_info(&c, Some(1)).unwrap().terms.iter().find(|t| t.origin == "sheet").unwrap().id;
-        assert!(update_term(&c, sheet_id, &nt("a", "b")).unwrap_err().to_string().contains("Google Sheet"));
-        assert!(delete_term(&c, sheet_id).is_err());
-        assert!(move_term(&c, sheet_id, None).is_err());
-        delete_term(&c, t.id).unwrap();
-        assert!(delete_term(&c, t.id).is_err());
-    }
-
-    #[test]
-    fn sheet_link_validation_and_scopes() {
-        let c = db_with_novels();
-        assert_eq!(set_sheet(&c, Some(1), "https://example.com").unwrap_err().to_string(), "That isn't a Google Sheets link.");
-        set_sheet(&c, Some(1), "https://docs.google.com/spreadsheets/d/abc/edit#gid=5").unwrap();
-        set_sheet(&c, None, "https://docs.google.com/spreadsheets/d/glob/edit").unwrap();
-        assert!(is_stale(&c, Some(1)).unwrap());
-        assert!(is_stale(&c, None).unwrap());
-        assert!(!is_stale(&c, Some(2)).unwrap());
-        set_sheet(&c, Some(1), "").unwrap();
-        assert!(!is_stale(&c, Some(1)).unwrap());
-        assert!(is_stale(&c, None).unwrap());
-        assert_eq!(get_info(&c, Some(1)).unwrap().sheet_url, "");
-        assert!(get_info(&c, None).unwrap().sheet_url.contains("glob"));
-        // Deleting a novel removes its sheet link and swap overrides.
-        set_sheet(&c, Some(2), URL).unwrap();
-        c.execute("INSERT INTO glossary_swap (scope, source_norm, swap) VALUES (2, 'x', 'on')", []).unwrap();
-        c.execute("DELETE FROM novels WHERE id = 2", []).unwrap();
-        let left: i64 = c.query_row("SELECT COUNT(*) FROM glossary_sources WHERE scope = 2", [], |r| r.get(0)).unwrap();
-        let swaps: i64 = c.query_row("SELECT COUNT(*) FROM glossary_swap WHERE scope = 2", [], |r| r.get(0)).unwrap();
-        assert_eq!((left, swaps), (0, 0));
     }
 
     #[test]
@@ -1869,7 +1745,7 @@ mod tests {
     #[test]
     fn one_sided_rows_never_match_and_are_flagged() {
         let mut c = db_with_novels();
-        apply_sync(&mut c, Some(1), &[pt("", "Nobody"), pt("魔教", ""), pt("林凡", "Lin Fan")], &cols()).unwrap();
+        imp(&mut c, Some(1), "中文,English\n,Nobody\n魔教,\n林凡,Lin Fan");
         let info = get_info(&c, Some(1)).unwrap();
         let by = |s: &str| info.terms.iter().find(|t| t.source == s && (!s.is_empty() || t.target == "Nobody")).unwrap();
         assert_eq!(by("").checks, vec!["No Chinese"]);
@@ -1880,23 +1756,29 @@ mod tests {
     }
 
     #[test]
-    fn swap_override_survives_resync() {
+    fn term_rules_have_no_read_only_terms() {
+        let c = db_with_novels();
+        assert!(add_term(&c, Some(1), &nt(" ", "x")).is_err());
+        assert!(add_term(&c, Some(1), &nt("x", "")).is_err());
+        let t = add_term(&c, Some(1), &nt(" 剑 / 劍 ", " Sword / Blade ")).unwrap();
+        assert_eq!((t.source.as_str(), t.target.as_str(), t.scope.as_str()), ("剑", "Sword", "novel"));
+        assert_eq!((t.aliases.clone(), t.other_targets.clone()), (vec!["劍".to_string()], vec!["Blade".to_string()]));
+        let u = update_term(&c, t.id, &nt("剑", "Blade")).unwrap();
+        assert_eq!((u.target.as_str(), u.other_targets.len()), ("Blade", 0));
+        delete_term(&c, t.id).unwrap();
+        assert!(delete_term(&c, t.id).is_err());
+    }
+
+    #[test]
+    fn swap_choice_is_stored_on_the_term() {
         let mut c = db_with_novels();
-        set_sheet(&c, Some(1), URL).unwrap();
-        apply_sync(&mut c, Some(1), &[pt("剑", "Sword")], &cols()).unwrap();
+        imp(&mut c, Some(1), "中文,English\n剑,Sword");
         let id = get_info(&c, Some(1)).unwrap().terms[0].id;
         assert!(!get_info(&c, Some(1)).unwrap().terms[0].swaps_now);
         let t = set_swap(&c, id, "on").unwrap();
         assert_eq!((t.swap.as_str(), t.swaps_now), ("on", true));
-        // The sheet replaces its terms (new ids); the override is keyed by the source.
-        apply_sync(&mut c, Some(1), &[pt("劍", "Sword")], &cols()).unwrap();
-        let t = &get_info(&c, Some(1)).unwrap().terms[0];
-        assert_eq!((t.swap.as_str(), t.swaps_now), ("on", true));
-        // A sheet's own Yes/No is the default; the override still beats it.
-        let mut p = pt("劍", "Sword");
-        p.swap = "off".into();
-        apply_sync(&mut c, Some(1), &[p], &cols()).unwrap();
-        assert_eq!(get_info(&c, Some(1)).unwrap().terms[0].swap, "on");
+        let stored: String = c.query_row("SELECT swap FROM glossary_terms WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!(stored, "on");
     }
 
     #[test]
@@ -1921,40 +1803,211 @@ mod tests {
         assert_eq!(t.forms, vec!["慕瑤", "慕瑶", "瑤", "瑶"]);
     }
 
+    fn imp(c: &mut Connection, scope: Scope, text: &str) -> ImportResult {
+        import_text(c, scope, text).unwrap()
+    }
+
+    fn counts(r: &ImportResult) -> (usize, usize, usize) {
+        (r.added, r.updated, r.skipped)
+    }
+
+    fn term_of(c: &Connection, scope: Scope, source: &str) -> GlossaryTerm {
+        get_info(c, scope).unwrap().terms.into_iter().find(|t| t.source == source).unwrap()
+    }
+
+    const STANDARD: &str = "Category,Original Term,English,Other English,Notes,Details,Chapters,Gender,Swap\n";
+
     #[test]
-    fn export_follows_sheet_column_order() {
+    fn import_csv_adds_terms_with_every_field() {
         let mut c = db_with_novels();
-        let mut n = nt("林凡 / 凡凡", "Lin Fan / Fan");
-        n.notes = "hero".into();
-        n.gender = "male".into();
-        n.category = "Character".into();
-        add_term(&c, Some(1), &n).unwrap();
-        // Never synced: Category, Original Term, English, Other English, Notes, Details, Chapters, Gender, Swap.
-        assert_eq!(
-            export_terms(&c, Some(1)).unwrap(),
-            "Character\t林凡 / 凡凡\tLin Fan\tFan\thero\t\t\tmale\t"
+        let text = format!(
+            "{STANDARD}Location,天牢,Sky Prison,Heaven Jail,Cold,\"Long, detailed\",35,,Yes\nCharacter,甲 / 乙,Jia,,,,\"5, 6\",male,No\n,,,,,,,,\n"
         );
-        set_sheet(&c, Some(1), URL).unwrap();
-        let flat = StoredColumns {
-            map: Some(ColumnMap { source: 1, target: 3, other: None, notes: Some(0), details: None, chapters: None, category: None, gender: None, swap: None }),
-            labels: vec![],
-            layout: Some("flat".into()),
-        };
-        apply_sync(&mut c, Some(1), &[], &flat).unwrap();
-        assert_eq!(export_terms(&c, Some(1)).unwrap(), "hero\t林凡 / 凡凡\t\tLin Fan / Fan");
-        // A sectioned sheet has no map: back to the standard order.
-        let sectioned = StoredColumns { map: None, labels: vec![], layout: Some("sectioned".into()) };
-        apply_sync(&mut c, Some(1), &[], &sectioned).unwrap();
-        assert!(export_terms(&c, Some(1)).unwrap().starts_with("Character\t林凡 / 凡凡"));
-        // Only the scope's own local terms are exported.
-        assert_eq!(export_terms(&c, None).unwrap(), "");
+        let r = imp(&mut c, Some(1), &text);
+        assert_eq!((counts(&r), r.layout.as_str()), ((2, 0, 0), "standard"));
+        let t = term_of(&c, Some(1), "天牢");
+        assert_eq!((t.category.as_str(), t.target.as_str(), t.swap.as_str()), ("Location", "Sky Prison", "on"));
+        assert_eq!((t.other_targets.clone(), t.notes.as_str(), t.details.as_str()), (vec!["Heaven Jail".to_string()], "Cold", "Long, detailed"));
+        let j = term_of(&c, Some(1), "甲");
+        assert_eq!((j.aliases.clone(), j.chapters.as_str(), j.gender.as_str(), j.swap.as_str()), (vec!["乙".to_string()], "5, 6", "male", "off"));
+        // Only the chosen scope changed.
+        assert!(get_info(&c, None).unwrap().terms.is_empty());
+        assert!(import_text(&mut c, Some(99), &text).is_err());
     }
 
     #[test]
-    fn old_stored_columns_still_read() {
-        let json = r#"{"map":{"source":0,"target":1,"notes":2,"category":null,"gender":null},"labels":["Source: x"]}"#;
-        let c: StoredColumns = serde_json::from_str(json).unwrap();
-        assert_eq!(c.map.unwrap().other, None);
-        assert_eq!(c.layout, None);
+    fn import_tsv_from_pasted_cells() {
+        let mut c = db_with_novels();
+        let r = imp(&mut c, None, "Category\tOriginal Term\tEnglish\tNotes\nObject\t安神香\tCalming Incense\t\"two\nlines\"\nObject\t,\t\t\n");
+        assert_eq!((r.added, r.layout.as_str()), (2, "flat"));
+        assert_eq!(term_of(&c, None, "安神香").notes, "two\nlines");
+    }
+
+    #[test]
+    fn import_reads_flat_sectioned_and_headerless_layouts() {
+        let mut c = db_with_novels();
+        let flat = imp(&mut c, Some(1), "Category,Original Term,English Translation,Notes\nCharacter,李甲,Li Jia,hero");
+        assert_eq!((flat.added, flat.layout.as_str()), (1, "flat"));
+        let sectioned = "Characters,Chapters,Characteristics,Chinese Name\nTao,\"36, 44\",Cat,陶荧 / 黑影\n\
+                         Places,Chapters,Characteristics,Chinese Name\nSky Prison,35,,天牢\n,,,\n";
+        let s = imp(&mut c, Some(1), sectioned);
+        assert_eq!((counts(&s), s.layout.as_str()), ((2, 0, 0), "sectioned"));
+        let tao = term_of(&c, Some(1), "陶荧");
+        assert_eq!((tao.category.as_str(), tao.aliases.clone(), tao.chapters.as_str()), ("Character", vec!["黑影".to_string()], "36, 44"));
+        assert_eq!(term_of(&c, Some(1), "天牢").category, "Location");
+        let h = imp(&mut c, Some(2), "1,林凡,,Lin Fan\n2,魔教,,Demon Sect\n");
+        assert_eq!((h.added, h.layout.as_str()), (2, "columns"));
+        assert!(import_text(&mut c, Some(2), "just,words\n1,2").is_err());
+    }
+
+    #[test]
+    fn a_new_english_keeps_the_old_one_as_an_option() {
+        let mut c = db_with_novels();
+        imp(&mut c, Some(1), &format!("{STANDARD}Concept,钦天监,Qintian Prison,,,,,,"));
+        imp(&mut c, Some(1), &format!("{STANDARD}Concept,欽天監,Celestial Bureau,,,,,,"));
+        let t = term_of(&c, Some(1), "钦天监");
+        assert_eq!((t.target.as_str(), t.other_targets.clone()), ("Celestial Bureau", vec!["Qintian Prison".to_string()]));
+        assert!(!t.swaps_now, "a term with several English options isn't swapped automatically");
+    }
+
+    #[test]
+    fn data_rows_that_look_like_headers_stay_data() {
+        let mut c = db_with_novels();
+        let text = "Category,Original Term,English,Other English,Notes,Details,Chapters,Gender,Swap,Check\n\
+                    Character,,Liu Fuyi,,Original Male Lead,,1,,No,No Chinese\n\
+                    Character,李甲,Li Jia,,,,,,,\n";
+        let r = imp(&mut c, Some(1), text);
+        assert_eq!((counts(&r), r.layout.as_str()), ((2, 0, 0), "standard"));
+        assert_eq!(term_of(&c, Some(1), "李甲").target, "Li Jia");
+        // A sectioned sheet only re-detects headers with the original in the same column.
+        let sectioned = "Characters,Chapters,Characteristics,Chinese Name\nTao,1,Original Female lead,陶荧\n\
+                         Places,Chapters,Characteristics,Chinese Name\nSky Prison,35,,天牢\n";
+        let s = imp(&mut c, Some(2), sectioned);
+        assert_eq!(counts(&s), (2, 0, 0));
+        assert_eq!(term_of(&c, Some(2), "天牢").category, "Location");
+    }
+
+    #[test]
+    fn merge_fills_empty_fields_and_appends_different_ones() {
+        let mut c = db_with_novels();
+        imp(&mut c, Some(1), &format!("{STANDARD}Character,林凡,Lin Fan,,hero,,1,,"));
+        // Fills what was empty, appends what differs, repeats nothing.
+        let r = imp(&mut c, Some(1), &format!("{STANDARD}Person,林凡,Lin Fan,,villain,Detail,2,male,"));
+        assert_eq!(counts(&r), (0, 1, 0));
+        let t = term_of(&c, Some(1), "林凡");
+        assert_eq!((t.category.as_str(), t.notes.as_str(), t.details.as_str()), ("Character | Person", "hero | villain", "Detail"));
+        assert_eq!((t.chapters.as_str(), t.gender.as_str()), ("1 | 2", "male"));
+        let again = imp(&mut c, Some(1), &format!("{STANDARD}Person,林凡,Lin Fan,,villain,Detail,2,male,"));
+        assert_eq!(counts(&again), (0, 0, 0));
+        // A value already inside an appended one isn't added twice.
+        let again = imp(&mut c, Some(1), &format!("{STANDARD}Character | Person,林凡,Lin Fan,,hero | villain,,,,"));
+        assert_eq!(counts(&again), (0, 0, 0));
+        // An empty English keeps the existing one; a filled one replaces it.
+        assert_eq!(counts(&imp(&mut c, Some(1), &format!("{STANDARD},林凡,,,,,,,"))), (0, 0, 0));
+        assert_eq!(term_of(&c, Some(1), "林凡").target, "Lin Fan");
+        assert_eq!(counts(&imp(&mut c, Some(1), &format!("{STANDARD},林凡,Lin Fan II,,,,,,"))), (0, 1, 0));
+        assert_eq!(term_of(&c, Some(1), "林凡").target, "Lin Fan II");
+    }
+
+    #[test]
+    fn merge_matches_by_simplified_form_or_alias_and_unions_the_lists() {
+        let mut c = db_with_novels();
+        imp(&mut c, Some(1), &format!("{STANDARD},陶荧 / 黑影,Tao,Ying,,,,,"));
+        // A Traditional spelling and a shared alias both reach the same term.
+        let r = imp(&mut c, Some(1), &format!("{STANDARD},陶熒 / 黑影 / 小影,Tao,Tao Ying / Ying,,,,,\n,小影,Tao,,,,,,"));
+        assert_eq!(counts(&r), (0, 1, 0));
+        let info = get_info(&c, Some(1)).unwrap();
+        assert_eq!(info.terms.len(), 1);
+        let t = &info.terms[0];
+        assert_eq!(t.aliases, vec!["黑影", "小影"], "a Traditional spelling of the source is the same spelling");
+        assert_eq!(t.other_targets, vec!["Ying", "Tao Ying"]);
+        // Matching through an alias works even when the row leads with another spelling.
+        let r = imp(&mut c, Some(1), &format!("{STANDARD},小影,Tao,,note,,,,"));
+        assert_eq!(counts(&r), (0, 1, 0));
+        assert_eq!(get_info(&c, Some(1)).unwrap().terms.len(), 1);
+    }
+
+    #[test]
+    fn merge_swap_column_and_one_sided_matches() {
+        let mut c = db_with_novels();
+        imp(&mut c, None, &format!("{STANDARD},魔教,Demon Sect,,,,,,\n,,Nobody,,,,,,"));
+        let on = imp(&mut c, None, &format!("{STANDARD},魔教,Demon Sect,,,,,,Yes"));
+        assert_eq!(counts(&on), (0, 1, 0));
+        assert_eq!(term_of(&c, None, "魔教").swap, "on");
+        // Blank leaves the choice alone; No turns it off.
+        assert_eq!(counts(&imp(&mut c, None, &format!("{STANDARD},魔教,Demon Sect,,,,,,"))), (0, 0, 0));
+        assert_eq!(counts(&imp(&mut c, None, &format!("{STANDARD},魔教,Demon Sect,,,,,,No"))), (0, 1, 0));
+        assert_eq!(term_of(&c, None, "魔教").swap, "off");
+        // A row with no original matches the existing one with no original and that English.
+        assert_eq!(counts(&imp(&mut c, None, &format!("{STANDARD},,Nobody,,,,,,"))), (0, 0, 0));
+        assert_eq!(get_info(&c, None).unwrap().terms.len(), 2);
+    }
+
+    #[test]
+    fn rows_repeated_inside_one_import_merge_into_one() {
+        let mut c = db_with_novels();
+        let text = format!(
+            "{STANDARD}Character,林凡,Lin Fan,,hero,,,,\nCharacter,林凡,Lin Fan,,also this,,3,,\n,,,,,,,,\n,,,,only a note,,,,\nCharacter,魔教,Demon Sect,,,,,,\n"
+        );
+        let r = imp(&mut c, Some(1), &text);
+        assert_eq!(counts(&r), (2, 0, 1));
+        let info = get_info(&c, Some(1)).unwrap();
+        assert_eq!(info.terms.len(), 2);
+        let t = term_of(&c, Some(1), "林凡");
+        assert_eq!((t.notes.as_str(), t.chapters.as_str()), ("hero | also this", "3"));
+        // The same text again changes nothing.
+        assert_eq!(counts(&imp(&mut c, Some(1), &text)), (0, 0, 1), "nothing new to add the second time");
+    }
+
+    #[test]
+    fn importing_the_same_text_twice_changes_nothing_the_second_time() {
+        let mut c = db_with_novels();
+        // Two rows for one spelling with different English: the later one wins, and a second run
+        // ends where the first did, so nothing counts as updated.
+        let text = format!("{STANDARD}Character,林凡,Lin Fan,,a,,,,\nCharacter,林凡,Fan Lin,,b,,,,\n");
+        assert_eq!(counts(&imp(&mut c, None, &text)), (1, 0, 0));
+        assert_eq!(counts(&imp(&mut c, None, &text)), (0, 0, 0));
+    }
+
+    #[test]
+    fn export_then_import_leaves_the_terms_unchanged() {
+        let mut c = db_with_novels();
+        let mut n = nt("林凡 / 凡凡", "Lin Fan / Fan");
+        n.notes = "hero, \"main\"\nsecond line".into();
+        n.details = "d".into();
+        n.chapters = "1, 2".into();
+        n.gender = "male".into();
+        n.category = "Character".into();
+        let a = add_term(&c, Some(1), &n).unwrap();
+        set_swap(&c, a.id, "off").unwrap();
+        let b = add_term(&c, Some(1), &nt("魔教", "Demon Sect")).unwrap();
+        set_swap(&c, b.id, "on").unwrap();
+        add_term(&c, Some(1), &nt("天牢", "Sky Prison")).unwrap();
+        // A conflict and one-sided rows, which an import would merge but add_term keeps apart.
+        add_term(&c, Some(1), &nt("慕瑤", "Mu Yao")).unwrap();
+        add_term(&c, Some(1), &nt("慕瑶", "Mu Yaoyao")).unwrap();
+        c.execute("INSERT INTO glossary_terms (novel_id, source, target, origin) VALUES (1, '', 'Nobody', 'local'), (1, '剑气', '', 'local')", [])
+            .unwrap();
+        let before = get_info(&c, Some(1)).unwrap().terms;
+        let (csv, n) = export_csv(&c, Some(1)).unwrap();
+        assert_eq!(n, 7);
+        assert!(csv.starts_with("Category,Original Term,English,Other English,Notes,Details,Chapters,Gender,Swap\r\n"));
+        let r = imp(&mut c, Some(1), &csv);
+        assert_eq!((counts(&r), r.layout.as_str()), ((0, 0, 0), "standard"));
+        let strip = |v: Vec<GlossaryTerm>| v.into_iter().map(|t| (t.id, t.source, t.aliases, t.target, t.other_targets, t.notes, t.swap)).collect::<Vec<_>>();
+        assert_eq!(strip(get_info(&c, Some(1)).unwrap().terms), strip(before));
+        // Into an empty novel it adds every row, and the swap choices come with it.
+        let r2 = imp(&mut c, Some(2), &csv);
+        assert_eq!(counts(&r2), (6, 0, 0), "the two spellings of 慕瑤 are one term to an import");
+        assert_eq!(term_of(&c, Some(2), "林凡").swap, "off");
+        assert_eq!(term_of(&c, Some(2), "魔教").swap, "on");
+        // Through a file with a BOM, and the global scope exports on its own.
+        let dir = std::env::temp_dir().join(format!("transtato-gloss-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("g.csv");
+        std::fs::write(&path, format!("\u{feff}{csv}")).unwrap();
+        assert_eq!(read_text_file(path.to_str().unwrap()).unwrap(), csv);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(export_csv(&c, None).unwrap().1, 0);
     }
 }

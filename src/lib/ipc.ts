@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 
 export interface AppError {
   kind: string;
@@ -220,7 +220,6 @@ export type GlossaryTerm = {
   details: string;
   chapters: string;
   gender: string;
-  origin: "sheet" | "local";
   swap: SwapMode;
   swapsNow: boolean;
   checks: string[];
@@ -229,10 +228,6 @@ export type GlossaryTerm = {
 };
 export type GlossaryInfo = {
   novelId: number | null;
-  sheetUrl: string;
-  syncedAt: string | null;
-  columns: string[];
-  layout: "standard" | "flat" | "sectioned" | null;
   terms: GlossaryTerm[];
   globalTerms: GlossaryTerm[];
 };
@@ -251,16 +246,6 @@ export type NewTerm = {
 export function getGlossary(novelId: number | null): Promise<GlossaryInfo> {
   return invoke("get_glossary", { novelId });
 }
-export function setGlossarySheet(novelId: number | null, url: string): Promise<GlossaryInfo> {
-  return invoke("set_glossary_sheet", { novelId, url });
-}
-export function syncGlossary(novelId: number | null): Promise<GlossaryInfo> {
-  return invoke("sync_glossary", { novelId });
-}
-/** Syncs the global glossary and this novel's, when they are stale. */
-export function syncGlossaryIfStale(novelId: number): Promise<void> {
-  return invoke("sync_glossary_if_stale", { novelId });
-}
 export function addGlossaryTerm(novelId: number | null, term: NewTerm): Promise<GlossaryTerm> {
   return invoke("add_glossary_term", { novelId, term });
 }
@@ -277,8 +262,22 @@ export function setTermSwap(id: number, swap: SwapMode): Promise<GlossaryTerm> {
 export function moveGlossaryTerm(id: number, novelId: number | null): Promise<GlossaryTerm> {
   return invoke("move_glossary_term", { id, novelId });
 }
-export function exportNewTerms(novelId: number | null): Promise<string> {
-  return invoke("export_new_terms", { novelId });
+export type GlossaryImportResult = {
+  added: number;
+  updated: number;
+  skipped: number;
+  layout: "standard" | "flat" | "sectioned" | "columns";
+};
+/** Merges CSV or tab-separated text into the glossary; `novelId: null` is the global one. */
+export function importGlossaryText(novelId: number | null, text: string): Promise<GlossaryImportResult> {
+  return invoke("import_glossary_text", { novelId, text });
+}
+export function importGlossaryFile(novelId: number | null, path: string): Promise<GlossaryImportResult> {
+  return invoke("import_glossary_file", { novelId, path });
+}
+/** Writes the glossary as CSV; resolves to the number of terms written. */
+export function exportGlossaryFile(novelId: number | null, path: string): Promise<number> {
+  return invoke("export_glossary_file", { novelId, path });
 }
 
 export function listEngines(): Promise<EngineInfo[]> {
@@ -327,6 +326,14 @@ export async function pickImportFile(): Promise<string | null> {
     filters: [{ name: "Text, Word or EPUB", extensions: ["txt", "docx", "epub"] }],
   });
   return typeof r === "string" ? r : null;
+}
+
+export async function pickGlossaryFile(): Promise<string | null> {
+  const r = await open({ filters: [{ name: "Glossary table (CSV, TSV or text)", extensions: ["csv", "tsv", "txt"] }] });
+  return typeof r === "string" ? r : null;
+}
+export async function pickGlossarySavePath(defaultName: string): Promise<string | null> {
+  return (await save({ defaultPath: defaultName, filters: [{ name: "CSV", extensions: ["csv"] }] })) ?? null;
 }
 
 // ---- Settings: engines, usage, browser, about ----

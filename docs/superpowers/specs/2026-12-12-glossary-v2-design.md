@@ -2,6 +2,8 @@
 
 Builds on `2026-12-12-glossary-design.md` (v1, commit 85376f1). The user approved building it on 2026-12-12.
 
+> **Update (2026-12-12): local only.** The user decided the glossary lives only in the app's local database for now; Google Drive syncing may come later. Sheet links and Sync are removed. Terms come in through **Import file** (CSV/TSV downloaded from Google Sheets or Excel) or **Paste from spreadsheet**, which read the same three layouts below once into local terms. Imports merge into existing terms without losing data: empty fields are filled, differing values are appended, and spellings and options are merged. **Export CSV** writes the standard layout as a backup, and it imports back unchanged. Every term is editable. Wherever this document says "sheet" below, read "imported file".
+
 ## Why
 - **Global terms.** Every novel has its own glossary, but genre terms (轻功 Qinggong, 内力 Internal Energy, 系统 System, 宿主 Host, idioms, talismans, common monsters) recur across novels. Translators shouldn't have to re-enter them for each one. So there is one **global** glossary, and every novel's effective glossary is global + novel. A novel's term overrides a global term with the same source.
 - **Smart swap.** Swap terms into the source before a non-AI engine translates, without being intrusive.
@@ -57,7 +59,7 @@ AI engines get every relevant term in the prompt, whether swapped or not. Each l
 - **Each local term** can be moved: "Make global" on a novel's term, "Move to <novel>" on a global one.
 - **A "Needs a look" filter** shows conflicts, missing Chinese or English, and common words, with the reason.
 - **A page-level switch** "Swap terms into the text before translating", for the `glossarySwap` setting.
-- **Copy new terms** exports in the sheet's own column order (or the standard layout when the scope has no sheet).
+- **Import file…**, **Paste from spreadsheet** and **Export CSV…** replace the sheet link, Sync and Copy new terms. The swap choice is stored on the term itself (migration 5 folds the old per-sheet overrides into it).
 
 ## Not in v2
 Writing back to Google Sheets, auto-extracting terms with AI, and DeepL's glossary API.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getGlossary, syncGlossaryIfStale, type GlossaryTerm } from "@/lib/ipc";
+import { getGlossary, type GlossaryTerm } from "@/lib/ipc";
 import { buildGlossaryPattern } from "./highlight";
 
 export interface GlossaryHighlight {
@@ -7,7 +7,7 @@ export interface GlossaryHighlight {
   byTerm: Map<string, GlossaryTerm>;
 }
 
-/** Loads a novel's glossary (its terms plus the global ones it doesn't override), refreshing stale sheets in the background, and compiles one highlight pattern. */
+/** Loads a novel's glossary (its terms plus the global ones it doesn't override) and compiles one highlight pattern. */
 export function useGlossary(novelId: number | undefined): GlossaryHighlight {
   const [terms, setTerms] = useState<GlossaryTerm[]>([]);
 
@@ -24,14 +24,6 @@ export function useGlossary(novelId: number | undefined): GlossaryHighlight {
       }
     };
     void load();
-    void (async () => {
-      try {
-        await syncGlossaryIfStale(novelId);
-        await load();
-      } catch {
-        /* a failed sync is silent */
-      }
-    })();
     return () => {
       live = false;
     };

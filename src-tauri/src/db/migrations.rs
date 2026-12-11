@@ -1,6 +1,6 @@
 use rusqlite_migration::M;
 
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 pub fn migrations() -> rusqlite_migration::Migrations<'static> {
     rusqlite_migration::Migrations::new(vec![
@@ -201,6 +201,28 @@ END;
 "#,
         )
         .foreign_key_check(),
+        // Glossary is local only: every term becomes a plain local term. A swap choice made on a
+        // sheet term (kept in glossary_swap, keyed by the normalised source) moves onto the term
+        // itself. glossary_swap and glossary_sources stay in place, unused.
+        M::up_with_hook("SELECT 1;", |tx: &rusqlite::Transaction| {
+            let overrides: Vec<(i64, String, String)> = tx
+                .prepare("SELECT scope, source_norm, swap FROM glossary_swap")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            for (scope, norm, swap) in overrides {
+                let ids: Vec<(i64, String)> = tx
+                    .prepare("SELECT id, source FROM glossary_terms WHERE origin = 'sheet' AND COALESCE(novel_id, 0) = ?1")?
+                    .query_map([scope], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                for (id, source) in ids {
+                    if crate::glossary::normalise(&source) == norm {
+                        tx.execute("UPDATE glossary_terms SET swap = ?2 WHERE id = ?1", rusqlite::params![id, swap])?;
+                    }
+                }
+            }
+            tx.execute("UPDATE glossary_terms SET origin = 'local'", [])?;
+            Ok(())
+        }),
     ])
 }
 
@@ -395,5 +417,40 @@ mod tests {
         assert_eq!((left, sources), (1, 0));
         let bad: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
         assert_eq!(bad, 0);
+    }
+
+    #[test]
+    fn migration_5_folds_swap_overrides_and_makes_terms_local() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrations().to_version(&mut conn, 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO novels (id, title_src, source_lang) VALUES (1, 'N', 'zh');
+             INSERT INTO glossary_terms (id, novel_id, source, target, origin, swap) VALUES
+                 (1, 1, '劍', 'Sword', 'sheet', 'auto'),
+                 (2, 1, '魔教', 'Demon Sect', 'sheet', 'auto'),
+                 (3, NULL, '系统', 'System', 'sheet', 'auto'),
+                 (4, 1, '林凡', 'Lin Fan', 'local', 'off'),
+                 (5, 1, '天道', 'Heaven', 'sheet', 'off');
+             INSERT INTO glossary_swap (scope, source_norm, swap) VALUES
+                 (1, '剑', 'on'), (0, '系统', 'off'), (1, '林凡', 'on'), (1, '天道', 'auto'), (2, '魔教', 'on');",
+        )
+        .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let get = |id: i64| -> (String, String) {
+            conn.query_row("SELECT swap, origin FROM glossary_terms WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+        };
+        let v = |id: i64| {
+            let (s, o) = get(id);
+            (s, o)
+        };
+        assert_eq!(v(1), ("on".into(), "local".into()), "override applied to a sheet term (Traditional matches too)");
+        assert_eq!(v(2), ("auto".into(), "local".into()), "another novel's override is not used");
+        assert_eq!(v(3), ("off".into(), "local".into()), "global scope is 0");
+        assert_eq!(v(4), ("off".into(), "local".into()), "a local term keeps its own swap");
+        assert_eq!(v(5), ("auto".into(), "local".into()));
+        let sheet: i64 = conn.query_row("SELECT COUNT(*) FROM glossary_terms WHERE origin = 'sheet'", [], |r| r.get(0)).unwrap();
+        assert_eq!(sheet, 0);
     }
 }
