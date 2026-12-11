@@ -564,11 +564,13 @@ mod tests {
 
     #[test]
     fn fill_script_saves_only_in_draft_modes() {
-        assert_eq!(FILL_JS.matches("savePost").count(), 1);
+        // Git may check the script out with CRLF endings (Windows CI).
+        let js = FILL_JS.replace("\r\n", "\n");
+        assert_eq!(js.matches("savePost").count(), 1);
         // savePost lives in saveDraft()...
-        let start = FILL_JS.find("async function saveDraft()").expect("saveDraft");
-        let end = start + FILL_JS[start..].find("\n  }\n").expect("end of saveDraft");
-        let at = FILL_JS.find("savePost").unwrap();
+        let start = js.find("async function saveDraft()").expect("saveDraft");
+        let end = start + js[start..].find("\n  }\n").expect("end of saveDraft");
+        let at = js.find("savePost").unwrap();
         assert!(start < at && at < end, "savePost outside saveDraft");
         // ...which is called once, behind the mode check.
         assert_eq!(FILL_JS.matches("saveDraft(").count(), 2);
