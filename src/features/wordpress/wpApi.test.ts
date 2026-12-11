@@ -33,4 +33,48 @@ describe("wpApi", () => {
       "Couldn't fill the post"
     );
   });
+
+  it("notice for a saved draft offers to open it", () => {
+    const n = fillNotice({
+      filled: ["Title"], missing: [], loginNeeded: false, saved: true, postId: 3,
+      editUrl: "https://e.test/wp-admin/post.php?post=3&action=edit", mode: "draft",
+    });
+    expect(n).toEqual({
+      ok: true,
+      heading: "Draft saved to WordPress",
+      detail: "Everything was filled in.",
+      action: { label: "Open draft", url: "https://e.test/wp-admin/post.php?post=3&action=edit" },
+    });
+    const partial = fillNotice({
+      filled: ["Title"], missing: ["Category \"X\" (not found)"], loginNeeded: false, saved: true, mode: "draftOpen",
+    });
+    expect(partial.ok).toBe(false);
+    expect(partial.detail).toBe('Couldn\'t fill: Category "X" (not found).');
+    expect(partial.action).toBeUndefined();
+  });
+
+  it("notice for a draft that didn't save says why", () => {
+    const n = fillNotice({
+      filled: ["Title"], missing: ["Tags not found: x", "Not saved: WordPress refused the save"],
+      loginNeeded: false, saved: false, mode: "draft",
+    });
+    expect(n.heading).toBe("Couldn't save the draft");
+    expect(n.detail).toBe("WordPress refused the save. Couldn't fill: Tags not found: x.");
+    expect(n.ok).toBe(false);
+    expect(fillNotice({ filled: [], missing: [], loginNeeded: false, mode: "draft" }).detail).toBe(
+      "WordPress didn't save it."
+    );
+  });
+
+  it("notice for a background run that needs a login", () => {
+    const n = fillNotice({
+      filled: [], missing: [], loginNeeded: true, mode: "draftOpen", loginUrl: "https://e.test/wp-admin/",
+    });
+    expect(n.heading).toBe("Log in to WordPress");
+    expect(n.action).toEqual({ label: "Open WordPress to log in", url: "https://e.test/wp-admin/" });
+  });
+
+  it("open-mode notices have no button", () => {
+    expect(fillNotice({ filled: ["Title"], missing: [], loginNeeded: false, mode: "open" }).action).toBeUndefined();
+  });
 });

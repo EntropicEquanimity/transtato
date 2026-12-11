@@ -1,8 +1,14 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { showView } from "@/lib/ipc";
-import type { PostPlan } from "./post";
-import { wpCreatePost } from "./wpApi";
+import { getSetting, setSetting, showView, tabNew } from "@/lib/ipc";
+import { isPostMode, POST_MODE_KEY, type PostMode, type PostPlan } from "./post";
+import { fillNotice, onWpFillResult, wpCreatePost, type FillNotice, type FillResult } from "./wpApi";
+
+const MODES: { value: PostMode; label: string; hint: string }[] = [
+  { value: "open", label: "Open it to check", hint: "Opens the post in a tab. Nothing is saved until you save it." },
+  { value: "draft", label: "Save a draft quietly", hint: "Saves it as a draft on WordPress. No tab opens." },
+  { value: "draftOpen", label: "Save a draft and open it", hint: "Saves it as a draft, then opens it in a tab." },
+];
 
 const input =
   "w-full px-[12px] py-[9px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]";
@@ -23,7 +29,55 @@ export default function PostPreviewDialog({
   const [part, setPart] = useState(plan.chapterPart === null ? "" : String(plan.chapterPart));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<PostMode>("open");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<(FillNotice & { goToBrowse?: boolean }) | null>(null);
+  const stopListening = useRef<(() => void) | null>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    getSetting<string>(POST_MODE_KEY, "open")
+      .then((v) => setMode(isPostMode(v) ? v : "open"))
+      .catch(() => {});
+    return () => stopListening.current?.();
+  }, []);
+
+  function chooseMode(m: PostMode) {
+    setMode(m);
+    setSetting(POST_MODE_KEY, m).catch(() => {});
+  }
+
+  async function goToBrowse() {
+    await showView("browse");
+    navigate("/browse");
+  }
+
+  async function openInTab(url: string) {
+    try {
+      await tabNew(url, false);
+      await goToBrowse();
+    } catch {
+      setError("Couldn't open it in a tab.");
+    }
+  }
+
+  function onResult(r: FillResult) {
+    stopListening.current?.();
+    stopListening.current = null;
+    setSaving(false);
+    setBusy(false);
+    const n = fillNotice(r);
+    if (r.mode === "draftOpen" && r.saved) {
+      // The draft is already open in a new tab.
+      if (r.missing.length === 0) {
+        goToBrowse().catch(() => {});
+        return;
+      }
+      setNotice({ ...n, action: undefined, goToBrowse: true });
+      return;
+    }
+    setNotice(n);
+  }
 
   async function create() {
     setBusy(true);
@@ -39,12 +93,24 @@ export default function PostPreviewDialog({
       chapterType: chapterType.trim(),
       chapterNumber: Number.isFinite(n) ? n : plan.chapterNumber,
       chapterPart: p !== null && Number.isFinite(p) && p >= 1 ? p : null,
+      mode,
     };
+    setNotice(null);
+    if (mode !== "open") {
+      // Listen before starting, so a quick result isn't missed.
+      stopListening.current?.();
+      stopListening.current = await onWpFillResult(onResult);
+    }
     try {
       await wpCreatePost(edited);
-      await showView("browse");
-      navigate("/browse");
+      if (mode === "open") {
+        await goToBrowse();
+      } else {
+        setSaving(true);
+      }
     } catch (e) {
+      stopListening.current?.();
+      stopListening.current = null;
       setError(
         typeof e === "string" && e
           ? e
@@ -115,14 +181,70 @@ export default function PostPreviewDialog({
             {plan.content.length > 300 ? "…" : ""}
           </pre>
         </div>
+        <fieldset className="flex flex-col gap-[6px] text-[13px]">
+          <legend className="mb-[4px]">When I create the post</legend>
+          {MODES.map((m) => (
+            <label key={m.value} className="flex items-start gap-[8px] cursor-pointer">
+              <input
+                type="radio"
+                name="wp-post-mode"
+                value={m.value}
+                checked={mode === m.value}
+                disabled={busy}
+                onChange={() => chooseMode(m.value)}
+                aria-describedby={`wp-post-mode-${m.value}`}
+                className="mt-[3px]"
+              />
+              <span className="flex flex-col">
+                <span>{m.label}</span>
+                <span id={`wp-post-mode-${m.value}`} className="text-[12px] text-[var(--tt-muted)]">
+                  {m.hint}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {saving && (
+          <p role="status" className="text-[13px] text-[var(--tt-muted)]">
+            Saving the draft to WordPress…
+          </p>
+        )}
+        {notice && (
+          <div
+            role={notice.ok ? "status" : "alert"}
+            aria-label={notice.heading}
+            className="flex flex-col gap-[6px] p-[10px] rounded-[9px] border border-[var(--tt-border)] text-[13px]"
+          >
+            <strong>{notice.heading}</strong>
+            <span className="text-[var(--tt-muted)]">{notice.detail}</span>
+            {(notice.action || notice.goToBrowse) && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    notice.action ? openInTab(notice.action.url) : goToBrowse().catch(() => {})
+                  }
+                  className="px-[12px] py-[6px] rounded-[9px] border border-[var(--tt-border)]"
+                >
+                  {notice.action ? notice.action.label : "Go to the draft"}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {error && (
           <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
             {error}
           </p>
         )}
         <div className="flex justify-end gap-[10px]">
-          <button type="button" onClick={onCancel} className="px-[16px] py-[9px] rounded-[9px] border border-[var(--tt-border)]">
-            Cancel
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={saving}
+            className="px-[16px] py-[9px] rounded-[9px] border border-[var(--tt-border)] disabled:opacity-50"
+          >
+            {notice ? "Close" : "Cancel"}
           </button>
           <button
             type="button"

@@ -1,10 +1,14 @@
 // Fills a new WordPress post from a chapter. Evaluated inside the post-new.php page
 // after `var __PLAN = {...};` (the plan as JSON). Only standard WordPress fields are
-// filled here; it never saves or publishes. Reports through `wp_fill_result`.
+// filled here. In the draft modes the post is then saved as a draft (never anything
+// else); otherwise nothing is saved. Reports through `wp_fill_result`.
 (async function () {
   var plan = __PLAN;
+  var wantsDraft = plan.mode === 'draft' || plan.mode === 'draftOpen';
   var filled = [];
   var missing = [];
+  var saved = false;
+  var postId = null;
 
   function report(loginNeeded) {
     var internals = window.__TAURI_INTERNALS__;
@@ -13,7 +17,9 @@
       return;
     }
     internals
-      .invoke('wp_fill_result', { result: { filled: filled, missing: missing, loginNeeded: !!loginNeeded } })
+      .invoke('wp_fill_result', {
+        result: { filled: filled, missing: missing, loginNeeded: !!loginNeeded, saved: saved, postId: postId }
+      })
       .then(function () {}, function (e) { console.log('[transtato] wp_fill_result refused', e); });
   }
 
@@ -158,5 +164,59 @@
     console.log('[transtato] fill failed', err);
     missing.push('Something went wrong while filling: ' + (err && err.message ? err.message : err));
   }
+
+  // Saves the filled post as a draft and waits for WordPress to finish, including the
+  // follow-up request that saves the Chapter Details meta box.
+  async function saveDraft() {
+    var sel = wp.data.select('core/editor');
+    var status = sel.getEditedPostAttribute('status');
+    if (status !== 'draft' && status !== 'auto-draft') {
+      missing.push('Not saved: this post is "' + status + '", not a draft');
+      return;
+    }
+    if (status === 'auto-draft') await editor.editPost({ status: 'draft' });
+    if (!sel.isEditedPostSaveable()) {
+      missing.push('Not saved: WordPress says there is nothing to save yet');
+      return;
+    }
+    function metaBoxesSaving() {
+      var stores = [wp.data.select('core/edit-post'), sel];
+      for (var i = 0; i < stores.length; i++) {
+        var s = stores[i];
+        if (s && typeof s.isSavingMetaBoxes === 'function' && s.isSavingMetaBoxes()) return true;
+      }
+      return false;
+    }
+    try {
+      await wp.data.dispatch('core/editor').savePost();
+    } catch (e) {
+      missing.push('Not saved: ' + (e && e.message ? e.message : e));
+      return;
+    }
+    // Done when nothing has been saving for two checks in a row, or after 30 s.
+    var until = Date.now() + 30000;
+    var quiet = 0;
+    while (quiet < 2) {
+      if (Date.now() > until) {
+        missing.push("Not saved: WordPress didn't finish saving in 30 seconds");
+        return;
+      }
+      await sleep(300);
+      quiet = sel.isSavingPost() || metaBoxesSaving() ? 0 : quiet + 1;
+    }
+    if (!sel.didPostSaveRequestSucceed()) {
+      missing.push('Not saved: WordPress refused the save');
+      return;
+    }
+    var after = sel.getCurrentPostAttribute('status');
+    if (after !== 'draft') {
+      missing.push('Saved, but the post is "' + after + '" instead of a draft; check it');
+      return;
+    }
+    postId = sel.getCurrentPostId();
+    saved = true;
+  }
+
+  if (wantsDraft) await saveDraft();
   report(false);
 })();

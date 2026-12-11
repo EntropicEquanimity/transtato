@@ -1,5 +1,14 @@
 import type { Chapter, Novel, Paragraph } from "@/lib/ipc";
 
+/** What happens when the post is created: open it unsaved, or save a draft (and maybe open it). */
+export type PostMode = "open" | "draft" | "draftOpen";
+
+export const POST_MODE_KEY = "wpPostMode";
+
+export function isPostMode(v: unknown): v is PostMode {
+  return v === "open" || v === "draft" || v === "draftOpen";
+}
+
 export interface PostPlan {
   title: string;
   slug: string | null;
@@ -10,6 +19,8 @@ export interface PostPlan {
   chapterPart: number | null;
   content: string;
   notes: string[];
+  /** Left out means "open". */
+  mode?: PostMode;
 }
 
 export const DEFAULT_WP_SITE = "https://secondlifetranslations.com";
