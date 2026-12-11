@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager};
 use tokio::sync::watch;
 
 use crate::error::{AppError, AppResult};
@@ -139,11 +139,6 @@ pub async fn show_view(app: AppHandle, view: String) -> Result<(), AppError> {
         other => return Err(AppError::Invalid(format!("Unknown view: {other}"))),
     };
     tabs::set_browsing(&app, browse)?;
-    let _ = app.emit_to(
-        "main",
-        "view-changed",
-        if browse { "browse" } else { "app" },
-    );
     Ok(())
 }
 
@@ -190,18 +185,6 @@ pub async fn browser_nav(app: AppHandle, action: String) -> Result<(), AppError>
     v.eval(js).map_err(|e| AppError::Invalid(e.to_string()))
 }
 
-/// Opens the browser's developer tools. Does nothing in release builds.
-#[tauri::command]
-pub fn open_devtools(app: AppHandle) -> Result<(), AppError> {
-    let v = tabs::active_webview(&app)
-        .ok_or_else(|| AppError::Invalid("Open a page first.".into()))?;
-    #[cfg(debug_assertions)]
-    v.open_devtools();
-    #[cfg(not(debug_assertions))]
-    let _ = v;
-    Ok(())
-}
-
 fn remove_profile_with_retries(dir: &Path, tries: u32, wait: Duration) -> std::io::Result<()> {
     let mut last = None;
     for _ in 0..tries {
@@ -219,7 +202,6 @@ fn remove_profile_with_retries(dir: &Path, tries: u32, wait: Duration) -> std::i
 #[tauri::command]
 pub async fn forget_logins(app: AppHandle) -> Result<(), AppError> {
     tabs::close_all_webviews(&app);
-    let _ = app.emit_to("main", "view-changed", "app");
     let dir = profile_dir_for(&app);
     tauri::async_runtime::spawn_blocking(move || {
         remove_profile_with_retries(&dir, 10, Duration::from_millis(500))

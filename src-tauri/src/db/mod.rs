@@ -63,7 +63,7 @@ impl Db {
 
 /// Retrieve a setting value by key.
 #[tauri::command]
-pub fn get_setting(
+pub async fn get_setting(
     db: tauri::State<'_, Db>,
     key: String,
 ) -> Result<Option<serde_json::Value>, AppError> {
@@ -72,7 +72,7 @@ pub fn get_setting(
 
 /// Store a setting value under the given key.
 #[tauri::command]
-pub fn set_setting(
+pub async fn set_setting(
     db: tauri::State<'_, Db>,
     key: String,
     value: serde_json::Value,

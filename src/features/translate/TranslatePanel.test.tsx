@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import * as ipc from "@/lib/ipc";
 import type { Chapter, EngineInfo, Paragraph, TranslationEvent } from "@/lib/ipc";
-import TranslatePanel, { prefillDraft } from "./TranslatePanel";
+import TranslatePanel from "./TranslatePanel";
+import { prefillDraft } from "./draftPlan";
 
 vi.mock("@/lib/ipc", () => ({
   getSetting: vi.fn(),
@@ -28,6 +29,14 @@ const para = (id: number): Paragraph => ({
 
 let rerenderWith: (sel: Paragraph[]) => void = () => {};
 let emit: (e: TranslationEvent) => void = () => {};
+
+/** Delivers events, then lets the hook's per-frame batching apply them. */
+async function emitAndFlush(...events: TranslationEvent[]) {
+  await act(async () => {
+    events.forEach((e) => emit(e));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+  });
+}
 
 function setup(selected = [para(1), para(2)], onInserted = vi.fn(), settings: Record<string, unknown> = {}) {
   vi.mocked(ipc.getSetting).mockImplementation(async (k: string, d: unknown) =>
@@ -57,7 +66,7 @@ describe("TranslatePanel", () => {
     setup([para(1)]);
     expect(await screen.findByText("Google Translate")).toBeInTheDocument();
     await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["google_free"]));
-    act(() => emit({ engineId: "google_free", paragraphId: 1, text: "The boy did" }));
+    await emitAndFlush({ engineId: "google_free", paragraphId: 1, text: "The boy did" });
     expect(screen.getAllByTestId("engine-card")).toHaveLength(1);
     expect(document.querySelector("mark")).toBeNull();
   });
@@ -66,10 +75,10 @@ describe("TranslatePanel", () => {
     setup([para(1)], vi.fn(), { enginesShown: 2 });
     await screen.findByText("Google Translate");
     await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["google_free", "deepl"]));
-    act(() => {
-      emit({ engineId: "google_free", paragraphId: 1, text: "The boy did" });
-      emit({ engineId: "deepl", paragraphId: 1, text: "The man did" });
-    });
+    await emitAndFlush(
+      { engineId: "google_free", paragraphId: 1, text: "The boy did" },
+      { engineId: "deepl", paragraphId: 1, text: "The man did" }
+    );
     expect(screen.getAllByTestId("engine-card")).toHaveLength(2);
     expect(Array.from(document.querySelectorAll("mark")).map((m) => m.textContent?.trim())).toEqual(["boy", "man"]);
   });
@@ -78,10 +87,10 @@ describe("TranslatePanel", () => {
     setup([para(1)], vi.fn(), { diffHighlights: false, enginesShown: 2 });
     await screen.findByText("Google Translate");
     await vi.waitFor(() => expect(ipc.translate).toHaveBeenCalledWith([1], ["google_free", "deepl"]));
-    act(() => {
-      emit({ engineId: "google_free", paragraphId: 1, text: "The boy did" });
-      emit({ engineId: "deepl", paragraphId: 1, text: "The man did" });
-    });
+    await emitAndFlush(
+      { engineId: "google_free", paragraphId: 1, text: "The boy did" },
+      { engineId: "deepl", paragraphId: 1, text: "The man did" }
+    );
     expect(screen.getAllByTestId("engine-card")).toHaveLength(2);
     expect(document.querySelector("mark")).toBeNull();
   });
@@ -89,10 +98,10 @@ describe("TranslatePanel", () => {
   it("keeps results that arrived and explains a blocked Google", async () => {
     setup([para(1), para(2)]);
     await screen.findByText("Google Translate");
-    act(() => {
-      emit({ engineId: "google_free", paragraphId: 1, text: "Kept" });
-      emit({ engineId: "google_free", paragraphId: 2, error: { kind: "blocked", message: "x" } });
-    });
+    await emitAndFlush(
+      { engineId: "google_free", paragraphId: 1, text: "Kept" },
+      { engineId: "google_free", paragraphId: 2, error: { kind: "blocked", message: "x" } }
+    );
     expect(screen.getByText("Kept")).toBeInTheDocument();
     expect(screen.getByText("Google Translate isn't responding right now")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Set up DeepL" })).toBeInTheDocument();
@@ -115,10 +124,10 @@ describe("TranslatePanel", () => {
   it("asks, then puts everything in the first paragraph when the counts differ; Use fills the box", async () => {
     setup([para(1), para(2)]);
     await screen.findByText("Google Translate");
-    act(() => {
-      emit({ engineId: "google_free", paragraphId: 1, text: "One" });
-      emit({ engineId: "google_free", paragraphId: 2, text: "Two" });
-    });
+    await emitAndFlush(
+      { engineId: "google_free", paragraphId: 1, text: "One" },
+      { engineId: "google_free", paragraphId: 2, text: "Two" }
+    );
     const card = screen.getByTestId("engine-card");
     await userEvent.click(within(card).getByRole("button", { name: "Use Google Translate" }));
     expect(screen.getByLabelText("YOUR DRAFT")).toHaveValue("One\n\nTwo");

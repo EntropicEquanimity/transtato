@@ -8,7 +8,8 @@ use crate::error::{AppError, AppResult};
 pub fn backup_to(src: &Connection, dest: &Path) -> AppResult<()> {
     let mut dst_conn = Connection::open(dest)?;
     let backup = rusqlite::backup::Backup::new(src, &mut dst_conn)?;
-    backup.run_to_completion(4, std::time::Duration::from_millis(250), None)?;
+    // All pages in one step, no pause: sleeping between small steps made a 10 MB backup take minutes.
+    backup.run_to_completion(i32::MAX, std::time::Duration::ZERO, None)?;
     Ok(())
 }
 

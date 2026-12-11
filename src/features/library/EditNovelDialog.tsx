@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import Modal, { Field, ModalActions } from "@/components/Modal";
+import { hintClass, inputClass } from "@/lib/ui";
 import type { NovelPatch, NovelSummary } from "@/lib/ipc";
 
 export default function EditNovelDialog({
@@ -39,62 +41,34 @@ export default function EditNovelDialog({
     }
   }
 
-  const input =
-    "w-full px-[12px] py-[9px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]";
-  const hint = "text-[12px] text-[var(--tt-muted)]";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="edit-novel-h"
-        onSubmit={submit}
-        onKeyDown={(e) => e.key === "Escape" && onCancel()}
-        className="w-[420px] max-w-[92vw] flex flex-col gap-[14px] p-[22px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] text-[var(--tt-text)]"
-      >
-        <h2 id="edit-novel-h" className="text-[18px] font-semibold">
-          Edit novel
-        </h2>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          English title
-          <input className={input} value={titleEn} autoFocus onChange={(e) => setTitleEn(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          Acronym
-          <input className={input} value={acronym} onChange={(e) => setAcronym(e.target.value)} />
-          <span className={hint}>Used in post slugs, like tcsay.</span>
-        </label>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          WordPress category
-          <input className={input} value={wpCategory} onChange={(e) => setWpCategory(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          Tags
-          <input className={input} value={tags} onChange={(e) => setTags(e.target.value)} />
-          <span className={hint}>Separate tags with commas.</span>
-        </label>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          Chapter type
-          <input className={input} value={chapterType} onChange={(e) => setChapterType(e.target.value)} />
-        </label>
-        {error && (
-          <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-[10px]">
-          <button type="button" onClick={onCancel} className="px-[16px] py-[9px] rounded-[9px] border border-[var(--tt-border)]">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-[16px] py-[9px] rounded-[9px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold"
-          >
-            Save
-          </button>
-        </div>
-      </form>
-    </div>
+    <Modal as="form" onSubmit={submit} labelledBy="edit-novel-h" onCancel={onCancel}>
+      <h2 id="edit-novel-h" className="text-[18px] font-semibold">
+        Edit novel
+      </h2>
+      <Field label="English title">
+        <input className={inputClass} value={titleEn} autoFocus onChange={(e) => setTitleEn(e.target.value)} />
+      </Field>
+      <Field label="Acronym">
+        <input className={inputClass} value={acronym} onChange={(e) => setAcronym(e.target.value)} />
+        <span className={hintClass}>Used in post slugs, like tcsay.</span>
+      </Field>
+      <Field label="WordPress category">
+        <input className={inputClass} value={wpCategory} onChange={(e) => setWpCategory(e.target.value)} />
+      </Field>
+      <Field label="Tags">
+        <input className={inputClass} value={tags} onChange={(e) => setTags(e.target.value)} />
+        <span className={hintClass}>Separate tags with commas.</span>
+      </Field>
+      <Field label="Chapter type">
+        <input className={inputClass} value={chapterType} onChange={(e) => setChapterType(e.target.value)} />
+      </Field>
+      {error && (
+        <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
+          {error}
+        </p>
+      )}
+      <ModalActions onCancel={onCancel} primaryLabel="Save" primaryDisabled={busy} />
+    </Modal>
   );
 }

@@ -9,7 +9,7 @@
 use async_trait::async_trait;
 
 use super::http;
-use super::{Engine, EngineConfig, EngineError, TranslateRequest};
+use super::{pack_by_len, Engine, EngineConfig, EngineError, TranslateRequest};
 
 const DEFAULT_BASE: &str = "https://translate.googleapis.com";
 const GROUP_LIMIT: usize = 4500;
@@ -23,6 +23,12 @@ impl Engine for GoogleFree {
     }
     fn display_name(&self) -> &'static str {
         "Google Translate"
+    }
+    fn color(&self) -> &'static str {
+        "#5CC8B8"
+    }
+    fn free_note(&self) -> &'static str {
+        "Free, no sign-up. Google may block it if you translate a lot."
     }
     fn needs_key(&self) -> bool {
         false
@@ -42,46 +48,23 @@ impl Engine for GoogleFree {
             let joined = group.join("\n\n");
             let text = call(base, req, &joined).await?;
             let parts: Vec<&str> = text.trim().split("\n\n").collect();
-            if parts.len() == group.len() {
-                out.extend(parts.into_iter().map(|p| p.trim().to_string()));
-            } else {
-                for p in group {
-                    out.push(call(base, req, p).await?.trim().to_string());
-                }
+            if parts.len() != group.len() {
+                // Count mismatch: hand back the wrong count so the caller splits the batch.
+                return Ok(Vec::new());
             }
+            out.extend(parts.into_iter().map(|p| p.trim().to_string()));
         }
         Ok(out)
-    }
-
-    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
-        let req = TranslateRequest {
-            source: super::langs::Lang::Zh,
-            target: super::langs::Lang::En,
-            paragraphs: vec!["你好".to_string()],
-        };
-        self.translate(&req, cfg).await.map(|_| ())
     }
 }
 
 /// Packs paragraphs into groups whose joined length stays within `limit`
 /// (a single longer paragraph gets a group of its own).
 fn group_paragraphs(paras: &[String], limit: usize) -> Vec<Vec<&str>> {
-    let mut groups: Vec<Vec<&str>> = Vec::new();
-    let mut size = 0usize;
-    for p in paras {
-        let len = p.chars().count();
-        match groups.last_mut() {
-            Some(cur) if size + 2 + len <= limit => {
-                cur.push(p);
-                size += 2 + len;
-            }
-            _ => {
-                groups.push(vec![p]);
-                size = len;
-            }
-        }
-    }
-    groups
+    pack_by_len(paras, |p| p.chars().count(), 2, limit)
+        .into_iter()
+        .map(|g| g.into_iter().map(String::as_str).collect())
+        .collect()
 }
 
 async fn call(base: &str, req: &TranslateRequest, text: &str) -> Result<String, EngineError> {
@@ -116,7 +99,7 @@ fn parse(body: &str) -> Result<String, EngineError> {
     let segs = v
         .get(0)
         .and_then(|x| x.as_array())
-        .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))?;
+        .ok_or_else(http::bad_shape)?;
     let mut out = String::new();
     for s in segs {
         if let Some(t) = s.get(0).and_then(|x| x.as_str()) {

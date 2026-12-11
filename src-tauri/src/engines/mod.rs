@@ -34,6 +34,18 @@ pub struct EngineConfig {
     pub region: Option<String>,
 }
 
+impl EngineConfig {
+    /// The trimmed key, or `BadKey` when it is missing or blank.
+    pub fn require_key(&self) -> Result<&str, EngineError> {
+        self.key.as_deref().map(str::trim).filter(|k| !k.is_empty()).ok_or(EngineError::BadKey)
+    }
+
+    /// The chosen model, or `default` when none is set.
+    pub fn model_or(&self, default: &'static str) -> &str {
+        self.model.as_deref().filter(|m| !m.trim().is_empty()).unwrap_or(default)
+    }
+}
+
 impl std::fmt::Debug for EngineConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EngineConfig")
@@ -106,11 +118,52 @@ impl std::fmt::Display for EngineError {
 
 impl std::error::Error for EngineError {}
 
+/// The tiny request used by every engine's default `test`.
+pub fn test_request() -> TranslateRequest {
+    TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["你好".to_string()] }
+}
+
+/// Greedy packing by length: items stay in order, `sep` is added between items in a
+/// group, and a group never exceeds `limit` unless one item alone does (it then gets
+/// a group of its own).
+pub fn pack_by_len<'a, T>(
+    items: &'a [T],
+    len: impl Fn(&T) -> usize,
+    sep: usize,
+    limit: usize,
+) -> Vec<Vec<&'a T>> {
+    let mut groups: Vec<Vec<&T>> = Vec::new();
+    let mut size = 0usize;
+    for item in items {
+        let l = len(item);
+        match groups.last_mut() {
+            Some(cur) if size + sep + l <= limit => {
+                cur.push(item);
+                size += sep + l;
+            }
+            _ => {
+                groups.push(vec![item]);
+                size = l;
+            }
+        }
+    }
+    groups
+}
+
 #[async_trait]
 pub trait Engine: Send + Sync {
     /// "google_free", "deepl", ...
     fn id(&self) -> &'static str;
+    /// Plain display name, used in exports and the UI.
     fn display_name(&self) -> &'static str;
+    /// Colour shown for the engine in the UI.
+    fn color(&self) -> &'static str {
+        "#9AA4B2"
+    }
+    /// One plain sentence about cost, shown on the engine's card.
+    fn free_note(&self) -> &'static str {
+        ""
+    }
     fn needs_key(&self) -> bool;
     fn max_chars_per_request(&self) -> usize;
     async fn translate(
@@ -118,24 +171,46 @@ pub trait Engine: Send + Sync {
         req: &TranslateRequest,
         cfg: &EngineConfig,
     ) -> Result<Vec<String>, EngineError>;
-    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError>;
+    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
+        self.translate(&test_request(), cfg).await.map(|_| ())
+    }
 }
 
-/// Plain display name for an engine id, used in exports and the UI.
-pub fn display_name(engine_id: &str) -> String {
-    match engine_id {
-        "google_free" => "Google Translate",
-        "bing_free" => "Bing Translator",
-        "deepl" => "DeepL",
-        "google_cloud" => "Google Cloud",
-        "azure" => "Azure Translator",
-        "gemini" => "Gemini",
-        "claude" => "Claude",
-        "openai" => "OpenAI",
-        "deepseek" => "DeepSeek",
-        "openrouter" => "OpenRouter",
-        "local" => "Local model",
-        other => return other.to_string(),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack(lens: &[usize], sep: usize, limit: usize) -> Vec<Vec<usize>> {
+        pack_by_len(lens, |l| *l, sep, limit).into_iter().map(|g| g.into_iter().copied().collect()).collect()
     }
-    .to_string()
+
+    #[test]
+    fn pack_fills_greedily() {
+        assert_eq!(pack(&[60, 60, 60, 60, 60], 0, 130), vec![vec![60, 60], vec![60, 60], vec![60]]);
+    }
+
+    #[test]
+    fn pack_counts_separators() {
+        // 2000 + 2 + 2000 = 4002 fits; adding another 2002 does not.
+        assert_eq!(pack(&[2000, 2000, 2000], 2, 4500), vec![vec![2000, 2000], vec![2000]]);
+        assert_eq!(pack(&[10, 10], 2, 21), vec![vec![10], vec![10]]);
+        assert_eq!(pack(&[10, 10], 2, 22), vec![vec![10, 10]]);
+    }
+
+    #[test]
+    fn pack_gives_oversized_item_its_own_group() {
+        assert_eq!(pack(&[10, 500, 10], 0, 100), vec![vec![10], vec![500], vec![10]]);
+        assert!(pack(&[], 0, 100).is_empty());
+    }
+
+    #[test]
+    fn config_helpers() {
+        let c = EngineConfig { key: Some("  k  ".into()), model: Some(" ".into()), ..Default::default() };
+        assert_eq!(c.require_key().unwrap(), "k");
+        assert_eq!(c.model_or("d"), "d");
+        assert_eq!(EngineConfig::default().require_key(), Err(EngineError::BadKey));
+        let c = EngineConfig { key: Some(" ".into()), model: Some("m".into()), ..Default::default() };
+        assert_eq!(c.require_key(), Err(EngineError::BadKey));
+        assert_eq!(c.model_or("d"), "m");
+    }
 }

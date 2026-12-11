@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::db::{Db, settings};
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 
 const LIMITS_KEY: &str = "freeLimits";
 
@@ -76,31 +76,26 @@ pub fn list(conn: &Connection) -> AppResult<Vec<UsageRow>> {
     list_for_month(conn, &current_month())
 }
 
-pub fn set_limit(conn: &Connection, engine_id: &str, chars: i64) -> AppResult<()> {
-    if chars < 0 {
-        return Err(AppError::Invalid("The limit can't be negative.".to_string()));
-    }
-    let mut obj = match settings::get(conn, LIMITS_KEY)? {
-        Some(serde_json::Value::Object(o)) => o,
-        _ => serde_json::Map::new(),
-    };
-    obj.insert(engine_id.to_string(), serde_json::json!(chars));
-    settings::set(conn, LIMITS_KEY, &serde_json::Value::Object(obj))
-}
-
 #[tauri::command]
 pub fn get_usage(db: tauri::State<'_, Db>) -> AppResult<Vec<UsageRow>> {
     db.with(|conn| list(conn))
 }
 
-#[tauri::command]
-pub fn set_free_limit(db: tauri::State<'_, Db>, engine_id: String, chars: i64) -> AppResult<()> {
-    db.with(|conn| set_limit(conn, &engine_id, chars))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub fn set_limit(conn: &Connection, engine_id: &str, chars: i64) -> AppResult<()> {
+        if chars < 0 {
+            return Err(crate::error::AppError::Invalid("The limit can't be negative.".to_string()));
+        }
+        let mut obj = match settings::get(conn, LIMITS_KEY)? {
+            Some(serde_json::Value::Object(o)) => o,
+            _ => serde_json::Map::new(),
+        };
+        obj.insert(engine_id.to_string(), serde_json::json!(chars));
+        settings::set(conn, LIMITS_KEY, &serde_json::Value::Object(obj))
+    }
 
     #[test]
     fn usage_counts_source_chars_per_month() {

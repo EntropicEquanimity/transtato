@@ -6,6 +6,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::db::library;
+use crate::engines::registry::Registry;
 use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +63,7 @@ pub fn sanitize_filename(s: &str) -> String {
     replaced.trim_end_matches(['.', ' ']).to_string()
 }
 
-pub fn load_export_doc(conn: &Connection, chapter_id: i64) -> AppResult<ExportDoc> {
+pub fn load_export_doc(conn: &Connection, registry: &Registry, chapter_id: i64) -> AppResult<ExportDoc> {
     let detail = library::get_chapter(conn, chapter_id)?;
     let ch = &detail.chapter;
     let title = if ch.title_en.is_empty() { ch.title_src.clone() } else { ch.title_en.clone() };
@@ -94,7 +95,7 @@ pub fn load_export_doc(conn: &Connection, chapter_id: i64) -> AppResult<ExportDo
         }
     }
     for (engine, paragraphs) in by_engine {
-        let name = crate::engines::display_name(&engine);
+        let name = registry.get(&engine).map(|e| e.display_name().to_string()).unwrap_or(engine);
         variants.push(Variant { file_label: name.clone(), heading: name, paragraphs });
     }
     Ok(ExportDoc { number: ch.number, title, variants })
@@ -179,12 +180,13 @@ pub mod commands {
     #[tauri::command]
     pub fn export_chapter(
         db: tauri::State<'_, crate::db::Db>,
+        registry: tauri::State<'_, std::sync::Arc<Registry>>,
         chapter_id: i64,
         mode: ExportMode,
         format: ExportFormat,
         dir: String,
     ) -> Result<Vec<String>, AppError> {
-        let doc = db.with(|c| super::load_export_doc(c, chapter_id))?;
+        let doc = db.with(|c| super::load_export_doc(c, &registry, chapter_id))?;
         let paths = super::write_export(&doc, mode, format, Path::new(&dir))?;
         Ok(paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
     }
@@ -204,6 +206,10 @@ mod tests {
     use crate::db::library::{DraftInput, NewNovel};
     use crate::db::Db;
     use crate::engines::langs::Lang;
+
+    fn reg() -> Registry {
+        Registry::new(Registry::default_engines())
+    }
 
     fn fixture(conn: &mut Connection) -> i64 {
         let novel = library::create_novel(
@@ -242,7 +248,7 @@ mod tests {
     #[test]
     fn export_split_makes_one_file_per_variant() {
         let db = Db::open_in_memory().unwrap();
-        let doc = db.with(|c| { let id = fixture(c); load_export_doc(c, id) }).unwrap();
+        let doc = db.with(|c| { let id = fixture(c); load_export_doc(c, &reg(), id) }).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let paths = write_export(&doc, ExportMode::Split, ExportFormat::Txt, dir.path()).unwrap();
         let names: Vec<String> =
@@ -263,7 +269,7 @@ mod tests {
     #[test]
     fn export_one_file_has_sections_in_order() {
         let db = Db::open_in_memory().unwrap();
-        let doc = db.with(|c| { let id = fixture(c); load_export_doc(c, id) }).unwrap();
+        let doc = db.with(|c| { let id = fixture(c); load_export_doc(c, &reg(), id) }).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let paths = write_export(&doc, ExportMode::OneFile, ExportFormat::Md, dir.path()).unwrap();
         assert_eq!(paths.len(), 1);
@@ -278,7 +284,7 @@ mod tests {
     #[test]
     fn export_docx_writes_file() {
         let db = Db::open_in_memory().unwrap();
-        let doc = db.with(|c| { let id = fixture(c); load_export_doc(c, id) }).unwrap();
+        let doc = db.with(|c| { let id = fixture(c); load_export_doc(c, &reg(), id) }).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let paths = write_export(&doc, ExportMode::OneFile, ExportFormat::Docx, dir.path()).unwrap();
         assert!(std::fs::metadata(&paths[0]).unwrap().len() > 0);

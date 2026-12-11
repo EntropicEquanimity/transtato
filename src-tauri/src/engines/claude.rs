@@ -21,6 +21,12 @@ impl Engine for Claude {
     fn display_name(&self) -> &'static str {
         "Claude"
     }
+    fn color(&self) -> &'static str {
+        "#F0A27A"
+    }
+    fn free_note(&self) -> &'static str {
+        "Paid. You pay for what you translate."
+    }
     fn needs_key(&self) -> bool {
         true
     }
@@ -29,8 +35,8 @@ impl Engine for Claude {
     }
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
-        let key = cfg.key.as_deref().filter(|k| !k.trim().is_empty()).ok_or(EngineError::BadKey)?;
-        let model = cfg.model.as_deref().filter(|m| !m.trim().is_empty()).unwrap_or(DEFAULT_MODEL);
+        let key = cfg.require_key()?;
+        let model = cfg.model_or(DEFAULT_MODEL);
         let url = http::join(cfg.base_url.as_deref().unwrap_or(DEFAULT_BASE), "v1/messages");
         let system = ai::system_instruction(req.source, req.target);
         ai::run(req, |user| {
@@ -44,7 +50,7 @@ impl Engine for Claude {
                 });
                 let rb = http::client()
                     .post(url)
-                    .header("x-api-key", key.trim())
+                    .header("x-api-key", key)
                     .header("anthropic-version", "2023-06-01")
                     .json(&body);
                 let v = http::send_json(rb).await?;
@@ -54,23 +60,16 @@ impl Engine for Claude {
                 let blocks = v
                     .get("content")
                     .and_then(|c| c.as_array())
-                    .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))?;
+                    .ok_or_else(http::bad_shape)?;
                 let text: String = blocks
                     .iter()
                     .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
                     .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
                     .collect();
-                if text.trim().is_empty() {
-                    return Err(EngineError::BadResponse("empty reply".into()));
-                }
-                Ok(text)
+                ai::non_empty(text)
             }
         })
         .await
-    }
-
-    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
-        self.translate(&ai::test_request(), cfg).await.map(|_| ())
     }
 }
 
@@ -115,7 +114,7 @@ mod tests {
             .mount(&server)
             .await;
         let cfg = EngineConfig { key: Some("k".into()), base_url: Some(server.uri()), ..Default::default() };
-        let err = Claude.translate(&ai::test_request(), &cfg).await.unwrap_err();
+        let err = Claude.translate(&crate::engines::test_request(), &cfg).await.unwrap_err();
         assert!(matches!(err, EngineError::BadResponse(_)));
     }
 }

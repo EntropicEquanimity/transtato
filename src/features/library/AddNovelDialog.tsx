@@ -1,12 +1,8 @@
 import { useState, type FormEvent } from "react";
+import Modal, { Field, ModalActions } from "@/components/Modal";
 import type { Lang, NewNovel } from "@/lib/ipc";
-
-const options: { value: Lang; label: string }[] = [
-  { value: "zh", label: "Chinese (Simplified)" },
-  { value: "zhHant", label: "Chinese (Traditional)" },
-  { value: "ja", label: "Japanese" },
-  { value: "ko", label: "Korean" },
-];
+import { SOURCE_LANG_OPTIONS } from "@/lib/langs";
+import { inputClass } from "@/lib/ui";
 
 export default function AddNovelDialog({
   onSave,
@@ -44,61 +40,35 @@ export default function AddNovelDialog({
     }
   }
 
-  const input =
-    "w-full px-[12px] py-[9px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-novel-h"
-        onSubmit={submit}
-        onKeyDown={(e) => e.key === "Escape" && onCancel()}
-        className="w-[420px] max-w-[92vw] flex flex-col gap-[14px] p-[22px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] text-[var(--tt-text)]"
-      >
-        <h2 id="add-novel-h" className="text-[18px] font-semibold">
-          Add novel
-        </h2>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          Source title
-          <input className={input} value={titleSrc} autoFocus onChange={(e) => setTitleSrc(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          English title
-          <input className={input} value={titleEn} onChange={(e) => setTitleEn(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          Language
-          <select className={input} value={sourceLang} onChange={(e) => setSourceLang(e.target.value as Lang)}>
-            {options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-[4px] text-[13px]">
-          Site
-          <input className={input} value={site} placeholder="For example Qidian" onChange={(e) => setSite(e.target.value)} />
-        </label>
-        {error && (
-          <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-[10px]">
-          <button type="button" onClick={onCancel} className="px-[16px] py-[9px] rounded-[9px] border border-[var(--tt-border)]">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-[16px] py-[9px] rounded-[9px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold"
-          >
-            Save
-          </button>
-        </div>
-      </form>
-    </div>
+    <Modal as="form" onSubmit={submit} labelledBy="add-novel-h" onCancel={onCancel}>
+      <h2 id="add-novel-h" className="text-[18px] font-semibold">
+        Add novel
+      </h2>
+      <Field label="Source title">
+        <input className={inputClass} value={titleSrc} autoFocus onChange={(e) => setTitleSrc(e.target.value)} />
+      </Field>
+      <Field label="English title">
+        <input className={inputClass} value={titleEn} onChange={(e) => setTitleEn(e.target.value)} />
+      </Field>
+      <Field label="Language">
+        <select className={inputClass} value={sourceLang} onChange={(e) => setSourceLang(e.target.value as Lang)}>
+          {SOURCE_LANG_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Site">
+        <input className={inputClass} value={site} placeholder="For example Qidian" onChange={(e) => setSite(e.target.value)} />
+      </Field>
+      {error && (
+        <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
+          {error}
+        </p>
+      )}
+      <ModalActions onCancel={onCancel} primaryLabel="Save" primaryDisabled={busy} />
+    </Modal>
   );
 }

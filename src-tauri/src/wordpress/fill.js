@@ -4,8 +4,7 @@
 // else); otherwise nothing is saved. Reports through `wp_fill_result`.
 (async function () {
   var plan = __PLAN;
-  var wantsDraft = plan.mode === 'draft' || plan.mode === 'draftOpen';
-  var filled = [];
+    var filled = [];
   var missing = [];
   var saved = false;
   var postId = null;
@@ -217,6 +216,6 @@
     saved = true;
   }
 
-  if (wantsDraft) await saveDraft();
+  if (plan.saveDraft) await saveDraft();
   report(false);
 })();

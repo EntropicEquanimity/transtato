@@ -14,7 +14,7 @@
     for (var p = 0; p < NEXT_PATTERNS.length; p++) {
       for (var i = 0; i < anchors.length; i++) {
         var a = anchors[i];
-        var label = (a.textContent || a.getAttribute('title') || '').trim();
+        var label = ttClean(a.textContent || a.getAttribute('title'));
         if (!label || label.length > 30 || !NEXT_PATTERNS[p].test(label)) continue;
         var href = a.getAttribute('href') || '';
         if (/^\s*(javascript:|#)/i.test(href)) continue;
@@ -30,7 +30,7 @@
   function clean(list) {
     var out = [];
     for (var i = 0; i < list.length; i++) {
-      var t = String(list[i] == null ? '' : list[i]).replace(/ /g, ' ').trim();
+      var t = ttClean(String(list[i] == null ? '' : list[i]).replace(/ /g, ' '));
       if (t) out.push(t);
     }
     return out;

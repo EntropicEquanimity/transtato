@@ -15,17 +15,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [buttonColor, setButtonColorState] = useState<ButtonColorName | null>(null);
 
   useEffect(() => {
-    getSetting<string>("buttonColor", "match").then((saved) => {
-      if (isButtonColor(saved)) setButtonColorState(saved);
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    getSetting<ThemeName>("theme", DEFAULT_THEME).then((saved) => {
-      if (saved in palettes) {
-        setThemeState(saved);
-      }
-    });
+    Promise.all([
+      getSetting<ThemeName>("theme", DEFAULT_THEME),
+      getSetting<string>("buttonColor", "match"),
+    ])
+      .then(([savedTheme, savedColor]) => {
+        if (savedTheme in palettes) setThemeState(savedTheme);
+        if (isButtonColor(savedColor)) setButtonColorState(savedColor);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {

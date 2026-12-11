@@ -23,33 +23,33 @@ pub struct Novel {
     pub chapter_type: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum NovelStatus {
-    Preview,
-    InProgress,
-    Complete,
-    Inactive,
+/// Declares a status enum with `as_str`/`parse` sharing one variant-to-string table.
+/// The strings match the serde camelCase names.
+macro_rules! str_enum {
+    ($(#[$m:meta])* $name:ident { $($var:ident => $s:literal),+ $(,)? }) => {
+        $(#[$m])*
+        #[serde(rename_all = "camelCase")]
+        pub enum $name { $($var),+ }
+
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self { $($name::$var => $s),+ }
+            }
+
+            pub fn parse(s: &str) -> Option<Self> {
+                match s { $($s => Some($name::$var),)+ _ => None }
+            }
+        }
+    };
 }
 
-impl NovelStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            NovelStatus::Preview => "preview",
-            NovelStatus::InProgress => "inProgress",
-            NovelStatus::Complete => "complete",
-            NovelStatus::Inactive => "inactive",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "preview" => NovelStatus::Preview,
-            "inProgress" => NovelStatus::InProgress,
-            "complete" => NovelStatus::Complete,
-            "inactive" => NovelStatus::Inactive,
-            _ => return None,
-        })
+str_enum! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    NovelStatus {
+        Preview => "preview",
+        InProgress => "inProgress",
+        Complete => "complete",
+        Inactive => "inactive",
     }
 }
 
@@ -84,36 +84,14 @@ pub struct NewNovel {
     pub book_url_prefix: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ChapterStatus {
-    Raw,
-    Drafted,
-    Edited,
-    Proofread,
-    Ready,
-}
-
-impl ChapterStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ChapterStatus::Raw => "raw",
-            ChapterStatus::Drafted => "drafted",
-            ChapterStatus::Edited => "edited",
-            ChapterStatus::Proofread => "proofread",
-            ChapterStatus::Ready => "ready",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "raw" => ChapterStatus::Raw,
-            "drafted" => ChapterStatus::Drafted,
-            "edited" => ChapterStatus::Edited,
-            "proofread" => ChapterStatus::Proofread,
-            "ready" => ChapterStatus::Ready,
-            _ => return None,
-        })
+str_enum! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+    ChapterStatus {
+        Raw => "raw",
+        Drafted => "drafted",
+        Edited => "edited",
+        Proofread => "proofread",
+        Ready => "ready",
     }
 }
 
@@ -308,6 +286,7 @@ pub fn get_chapter(conn: &Connection, id: i64) -> AppResult<ChapterDetail> {
     Ok(ChapterDetail { chapter, paragraphs })
 }
 
+#[cfg(test)]
 pub fn save_raw_chapter(
     conn: &mut Connection,
     novel_id: i64,
@@ -375,6 +354,21 @@ fn save_raw_in(
                  updated_at = datetime('now') WHERE id = ?4",
                 params![new_v, title_src, url, id],
             )?;
+            // Old version's paragraph text and draft by idx, loaded once.
+            let mut old_by_idx: std::collections::HashMap<i64, (String, String, Option<String>, i64)> =
+                std::collections::HashMap::new();
+            if carry {
+                let mut stmt = tx.prepare(
+                    "SELECT p.idx, p.text, d.text, d.source_engine, d.stale FROM paragraphs p                      JOIN drafts d ON d.paragraph_id = p.id                      WHERE p.chapter_id = ?1 AND p.raw_version = ?2",
+                )?;
+                let rows = stmt.query_map(params![id, old_v], |r| {
+                    Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+                })?;
+                for row in rows {
+                    let (idx, v) = row?;
+                    old_by_idx.insert(idx, v);
+                }
+            }
             for (i, text) in paragraphs.iter().enumerate() {
                 let idx = i as i64;
                 tx.execute(
@@ -386,15 +380,7 @@ fn save_raw_in(
                 if !carry {
                     continue;
                 }
-                let old: Option<(String, String, Option<String>, i64)> = tx
-                    .query_row(
-                        "SELECT p.text, d.text, d.source_engine, d.stale FROM paragraphs p \
-                         JOIN drafts d ON d.paragraph_id = p.id \
-                         WHERE p.chapter_id = ?1 AND p.raw_version = ?2 AND p.idx = ?3",
-                        params![id, old_v, idx],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                    )
-                    .optional()?;
+                let old = old_by_idx.remove(&idx);
                 if let Some((old_text, draft, engine, was_stale)) = old {
                     let stale = if was_stale != 0 || old_text != *text { 1 } else { 0 };
                     tx.execute(
@@ -656,32 +642,32 @@ pub fn update_chapter_meta(
 /// current raw version are skipped (so a background run can't overwrite what was typed).
 pub fn save_drafts(conn: &mut Connection, drafts: &[DraftInput], only_empty: bool) -> AppResult<()> {
     let tx = conn.transaction()?;
-    for d in drafts {
-        if only_empty {
-            let has: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM drafts d JOIN paragraphs p ON p.id = d.paragraph_id \
-                 JOIN chapters c ON c.id = p.chapter_id AND c.raw_version = p.raw_version \
-                 WHERE d.paragraph_id = ?1 AND TRIM(d.text) <> '')",
-                params![d.paragraph_id],
-                |r| r.get(0),
-            )?;
-            if has {
+    let mut touched: Vec<i64> = Vec::new();
+    {
+        // With `only_empty`, the conflict branch does nothing when the paragraph's current
+        // version already has a non-empty draft; the statement then changes 0 rows.
+        let mut upsert = tx.prepare_cached(
+            "INSERT INTO drafts (paragraph_id, text, source_engine, stale, updated_at)              VALUES (?1, ?2, ?3, 0, datetime('now'))              ON CONFLICT(paragraph_id) DO UPDATE SET text = excluded.text,                source_engine = excluded.source_engine, stale = 0, updated_at = datetime('now')              WHERE ?4 = 0 OR NOT (TRIM(drafts.text) <> '' AND EXISTS(                SELECT 1 FROM paragraphs p JOIN chapters c                ON c.id = p.chapter_id AND c.raw_version = p.raw_version                WHERE p.id = drafts.paragraph_id))",
+        )?;
+        let mut chapter_of =
+            tx.prepare_cached("SELECT chapter_id FROM paragraphs WHERE id = ?1")?;
+        for d in drafts {
+            let n = upsert.execute(params![d.paragraph_id, d.text, d.source_engine, only_empty])?;
+            if n == 0 {
                 continue;
             }
+            let chapter_id: Option<i64> = chapter_of
+                .query_row(params![d.paragraph_id], |r| r.get(0))
+                .optional()?;
+            if let Some(cid) = chapter_id {
+                if !touched.contains(&cid) {
+                    touched.push(cid);
+                }
+            }
         }
-        let n = tx.execute(
-            "INSERT INTO drafts (paragraph_id, text, source_engine, stale, updated_at) \
-             VALUES (?1, ?2, ?3, 0, datetime('now')) \
-             ON CONFLICT(paragraph_id) DO UPDATE SET text = excluded.text, \
-               source_engine = excluded.source_engine, stale = 0, updated_at = datetime('now')",
-            params![d.paragraph_id, d.text, d.source_engine],
-        )?;
-        debug_assert!(n > 0);
-        tx.execute(
-            "UPDATE chapters SET updated_at = datetime('now') \
-             WHERE id = (SELECT chapter_id FROM paragraphs WHERE id = ?1)",
-            params![d.paragraph_id],
-        )?;
+    }
+    for cid in touched {
+        tx.execute("UPDATE chapters SET updated_at = datetime('now') WHERE id = ?1", params![cid])?;
     }
     tx.commit()?;
     Ok(())
@@ -712,17 +698,22 @@ pub mod commands {
     use crate::db::Db;
 
     #[tauri::command]
-    pub fn list_novels(db: tauri::State<'_, Db>) -> Result<Vec<NovelSummary>, AppError> {
+    pub async fn list_novels(db: tauri::State<'_, Db>) -> Result<Vec<NovelSummary>, AppError> {
         db.with(|c| super::list_novels(c))
     }
 
     #[tauri::command]
-    pub fn create_novel(db: tauri::State<'_, Db>, novel: NewNovel) -> Result<Novel, AppError> {
+    pub async fn get_novel(db: tauri::State<'_, Db>, id: i64) -> Result<Novel, AppError> {
+        db.with(|c| super::get_novel(c, id))
+    }
+
+    #[tauri::command]
+    pub async fn create_novel(db: tauri::State<'_, Db>, novel: NewNovel) -> Result<Novel, AppError> {
         db.with(|c| super::create_novel(c, &novel))
     }
 
     #[tauri::command]
-    pub fn list_chapters(
+    pub async fn list_chapters(
         db: tauri::State<'_, Db>,
         novel_id: Option<i64>,
         status: Option<ChapterStatus>,
@@ -731,23 +722,8 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn get_chapter(db: tauri::State<'_, Db>, id: i64) -> Result<ChapterDetail, AppError> {
+    pub async fn get_chapter(db: tauri::State<'_, Db>, id: i64) -> Result<ChapterDetail, AppError> {
         db.with(|c| super::get_chapter(c, id))
-    }
-
-    #[tauri::command]
-    pub fn save_raw_chapter(
-        db: tauri::State<'_, Db>,
-        novel_id: i64,
-        number: i32,
-        part: Option<i32>,
-        title_src: String,
-        url: Option<String>,
-        paragraphs: Vec<String>,
-    ) -> Result<Chapter, AppError> {
-        db.with(|c| {
-            super::save_raw_chapter(c, novel_id, number, part, &title_src, url.as_deref(), &paragraphs)
-        })
     }
 
     /// The splitting limit from Settings (characters, default 4000, 0 = never split).
@@ -758,7 +734,7 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn save_raw_chapter_split(
+    pub async fn save_raw_chapter_split(
         db: tauri::State<'_, Db>,
         novel_id: i64,
         number: i32,
@@ -773,7 +749,7 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn update_novel(
+    pub async fn update_novel(
         db: tauri::State<'_, Db>,
         id: i64,
         patch: NovelPatch,
@@ -782,12 +758,12 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn delete_novel(db: tauri::State<'_, Db>, id: i64) -> Result<(), AppError> {
+    pub async fn delete_novel(db: tauri::State<'_, Db>, id: i64) -> Result<(), AppError> {
         db.with(|c| super::delete_novel(c, id))
     }
 
     #[tauri::command]
-    pub fn delete_chapter(db: tauri::State<'_, Db>, id: i64) -> Result<(), AppError> {
+    pub async fn delete_chapter(db: tauri::State<'_, Db>, id: i64) -> Result<(), AppError> {
         db.with(|c| super::delete_chapter(c, id))
     }
 
@@ -806,7 +782,7 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn update_chapter_meta(
+    pub async fn update_chapter_meta(
         db: tauri::State<'_, Db>,
         id: i64,
         patch: ChapterMetaPatch,
@@ -815,7 +791,7 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn save_drafts(
+    pub async fn save_drafts(
         db: tauri::State<'_, Db>,
         drafts: Vec<DraftInput>,
         only_empty: Option<bool>,
@@ -824,7 +800,7 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn set_chapter_status(
+    pub async fn set_chapter_status(
         db: tauri::State<'_, Db>,
         id: i64,
         status: ChapterStatus,
@@ -833,7 +809,7 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn next_chapter_number(db: tauri::State<'_, Db>, novel_id: i64) -> Result<i32, AppError> {
+    pub async fn next_chapter_number(db: tauri::State<'_, Db>, novel_id: i64) -> Result<i32, AppError> {
         db.with(|c| super::next_chapter_number(c, novel_id))
     }
 }

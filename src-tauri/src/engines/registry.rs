@@ -50,42 +50,6 @@ impl Registry {
     }
 }
 
-/// Colour shown for an engine in the UI.
-pub fn color(id: &str) -> &'static str {
-    match id {
-        "google_free" => "#5CC8B8",
-        "deepl" => "#6EA8FE",
-        "gemini" => "#C59BFF",
-        "claude" => "#F0A27A",
-        "bing_free" => "#7BD389",
-        "google_cloud" => "#F2C94C",
-        "azure" => "#4FC3F7",
-        "openai" => "#E57AA8",
-        "deepseek" => "#8E9AFF",
-        "openrouter" => "#FF9E7A",
-        "local" => "#B0BEC5",
-        _ => "#9AA4B2",
-    }
-}
-
-/// One plain sentence about cost, shown on the engine's card.
-pub fn free_note(id: &str) -> &'static str {
-    match id {
-        "google_free" => "Free, no sign-up. Google may block it if you translate a lot.",
-        "bing_free" => "Free, no sign-up. Bing may block it if you translate a lot.",
-        "deepl" => "Free for the first 500,000 characters each month.",
-        "google_cloud" => "Free for the first 500,000 characters each month.",
-        "azure" => "Free for the first 2 million characters each month.",
-        "gemini" => "Has a free plan with daily limits.",
-        "claude" => "Paid. You pay for what you translate.",
-        "openai" => "Paid. You pay for what you translate.",
-        "deepseek" => "Paid, and usually very cheap.",
-        "openrouter" => "Pay as you go, with some free models.",
-        "local" => "Free. Runs on your own computer.",
-        _ => "",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

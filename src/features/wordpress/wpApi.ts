@@ -1,5 +1,5 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
+import { on } from "@/lib/ipc";
 import type { PostMode, PostPlan } from "./post";
 
 export interface FillResult {
@@ -28,10 +28,7 @@ export function wpCreatePost(plan: PostPlan): Promise<void> {
   return invoke("wp_create_post", { plan });
 }
 
-export function onWpFillResult(cb: (r: FillResult) => void): Promise<() => void> {
-  if (!isTauri()) return Promise.resolve(() => {});
-  return listen<FillResult>("wp-fill-result", (ev) => cb(ev.payload));
-}
+export const onWpFillResult = (cb: (r: FillResult) => void) => on<FillResult>("wp-fill-result", cb);
 
 /** The notice shown after a fill: what went in and what didn't, or whether the draft saved. */
 export function fillNotice(r: FillResult): FillNotice {

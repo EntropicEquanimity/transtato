@@ -1,78 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   getSetting,
-  listEngines,
   saveDrafts,
   setChapterStatus,
   type Chapter,
   type EngineInfo,
   type Paragraph,
 } from "@/lib/ipc";
+import { listEnabledEngines } from "@/lib/engines";
 import { diffHighlights, type Segment } from "@/lib/diff";
 import GoogleNotice from "@/features/onboarding/GoogleNotice";
 import EngineCard from "./EngineCard";
 import { useTranslation } from "./useTranslation";
 import FormatToolbar from "./FormatToolbar";
+import { planDraft, prefillDraft } from "./draftPlan";
 import { applyFormat, shortcutKind, type FormatKind } from "./format";
-
-export function splitDraft(text: string): string[] {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split(/\n[ \t]*\n/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-}
-
-const MARKER = /^── ¶ (\d+) ──$/;
-const marker = (i: number) => `── ¶ ${i} ──`;
-
-/**
- * Existing drafts, one block per paragraph under a visible marker line, so a draft that itself
- * holds blank lines still maps back. One paragraph gets its plain draft, with no marker.
- */
-export function prefillDraft(selected: Paragraph[]): string {
-  if (!selected.some((p) => !!p.draft)) return "";
-  if (selected.length === 1) return selected[0].draft ?? "";
-  return selected.map((p, i) => `${marker(i + 1)}\n${p.draft ?? ""}`).join("\n\n");
-}
-
-export type DraftPlan =
-  /** One entry per selected paragraph; null means leave that paragraph alone. */
-  | { kind: "assign"; texts: (string | null)[] }
-  /** The block count does not fit the selection: ask before using the first paragraph. */
-  | { kind: "ask"; blocks: number; all: string };
-
-export function planDraft(text: string, n: number): DraftPlan {
-  const norm = text.replace(/\r\n?/g, "\n");
-  const lines = norm.split("\n");
-  const hits = lines.flatMap((l, i) => {
-    const m = MARKER.exec(l.trim());
-    return m ? [{ line: i, num: Number(m[1]) }] : [];
-  });
-  const stripped = lines.filter((l) => !MARKER.test(l.trim())).join("\n");
-  if (hits.length > 0 && n > 1) {
-    const nums = hits.map((h) => h.num);
-    const valid =
-      new Set(nums).size === nums.length &&
-      nums.every((k) => k >= 1 && k <= n) &&
-      lines.slice(0, hits[0].line).join("\n").trim() === "";
-    if (valid) {
-      const texts: (string | null)[] = Array(n).fill(null);
-      hits.forEach((h, k) => {
-        const end = k + 1 < hits.length ? hits[k + 1].line : lines.length;
-        const block = lines.slice(h.line + 1, end).join("\n").trim();
-        texts[h.num - 1] = block === "" ? null : block;
-      });
-      return { kind: "assign", texts };
-    }
-    return { kind: "ask", blocks: Math.max(1, splitDraft(stripped).length), all: stripped.trim() };
-  }
-  const body = stripped.trim();
-  if (n <= 1) return { kind: "assign", texts: [body === "" ? null : body] };
-  const parts = splitDraft(body);
-  if (parts.length === n) return { kind: "assign", texts: parts };
-  return { kind: "ask", blocks: parts.length, all: body };
-}
 
 export default function TranslatePanel({
   chapter,
@@ -105,7 +47,7 @@ export default function TranslatePanel({
     (async () => {
       try {
         const [list, shown, hl] = await Promise.all([
-          listEngines(),
+          listEnabledEngines(),
           getSetting<number>("enginesShown", 1),
           getSetting<boolean>("diffHighlights", true),
         ]);
@@ -122,14 +64,7 @@ export default function TranslatePanel({
     };
   }, []);
 
-  const cards = useMemo(
-    () =>
-      (engines ?? [])
-        .filter((e) => e.enabled)
-        .sort((a, b) => a.order - b.order)
-        .slice(0, n),
-    [engines, n]
-  );
+  const cards = useMemo(() => (engines ?? []).slice(0, n), [engines, n]);
   const cardKey = cards.map((c) => c.id).join(",");
   const needsNotice = cards.some((c) => c.id === "google_free");
   const paragraphKey = selected.map((p) => p.id).join(",");
@@ -154,18 +89,19 @@ export default function TranslatePanel({
       setSelectionMoved(true);
       return;
     }
-    const next = prefillDraft(selected);
-    prefilled.current = next;
-    setDraft(next);
-    setUsedEngine(null);
+    resetDraft(prefillDraft(selected));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paragraphKey]);
 
-  function clearToSelection() {
-    const next = prefillDraft(selected);
+  /** Replaces the box with `next` as the new saved baseline. */
+  function resetDraft(next: string) {
     prefilled.current = next;
     setDraft(next);
     setUsedEngine(null);
+  }
+
+  function clearToSelection() {
+    resetDraft(prefillDraft(selected));
     setSelectionMoved(false);
   }
 
@@ -186,20 +122,28 @@ export default function TranslatePanel({
     el.focus();
   }
 
-  const view = cards.map((c) => {
-    const per = results[c.id] ?? {};
-    const texts = selected.map((p) => per[p.id]?.text).filter((t): t is string => t !== undefined);
-    const err = selected.map((p) => per[p.id]?.error).find((e) => !!e) ?? null;
-    const waiting = selected.some((p) => per[p.id] === undefined);
-    return { engine: c, text: texts.join("\n\n"), err, waiting };
-  });
+  // Keyed on the engine results, not the draft, so typing doesn't redo the diff.
+  const view = useMemo(
+    () =>
+      cards.map((c) => {
+        const per = results[c.id] ?? {};
+        const texts = selected.map((p) => per[p.id]?.text).filter((t): t is string => t !== undefined);
+        const err = selected.map((p) => per[p.id]?.error).find((e) => !!e) ?? null;
+        const waiting = selected.some((p) => per[p.id] === undefined);
+        return { engine: c, text: texts.join("\n\n"), err, waiting };
+      }),
+    [cards, results, selected]
+  );
 
-  const withText = view.filter((v) => v.text);
-  const segmentsFor = new Map<string, Segment[]>();
-  if (highlights && n >= 2 && withText.length >= 2) {
-    const segs = diffHighlights(withText.map((v) => v.text));
-    withText.forEach((v, i) => segmentsFor.set(v.engine.id, segs[i]));
-  }
+  const segmentsFor = useMemo(() => {
+    const map = new Map<string, Segment[]>();
+    const withText = view.filter((v) => v.text);
+    if (highlights && n >= 2 && withText.length >= 2) {
+      const segs = diffHighlights(withText.map((v) => v.text));
+      withText.forEach((v, i) => map.set(v.engine.id, segs[i]));
+    }
+    return map;
+  }, [view, highlights, n]);
 
   async function save(items: { paragraphId: number; text: string }[]) {
     if (items.length === 0) return;

@@ -18,6 +18,12 @@ impl Engine for GoogleCloud {
     fn display_name(&self) -> &'static str {
         "Google Cloud"
     }
+    fn color(&self) -> &'static str {
+        "#F2C94C"
+    }
+    fn free_note(&self) -> &'static str {
+        "Free for the first 500,000 characters each month."
+    }
     fn needs_key(&self) -> bool {
         true
     }
@@ -26,13 +32,12 @@ impl Engine for GoogleCloud {
     }
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
-        let key = cfg.key.as_deref().filter(|k| !k.trim().is_empty()).ok_or(EngineError::BadKey)?;
-        let mut url = reqwest::Url::parse(&http::join(
+        let key = cfg.require_key()?;
+        let url = http::url_with_key(
             cfg.base_url.as_deref().unwrap_or(DEFAULT_BASE),
             "language/translate/v2",
-        ))
-        .map_err(|_| EngineError::BadResponse("bad address".into()))?;
-        url.query_pairs_mut().append_pair("key", key.trim());
+            key,
+        )?;
         let body = json!({
             "q": req.paragraphs,
             "source": req.source.google_code(),
@@ -43,24 +48,15 @@ impl Engine for GoogleCloud {
         let arr = v
             .pointer("/data/translations")
             .and_then(|t| t.as_array())
-            .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))?;
+            .ok_or_else(http::bad_shape)?;
         arr.iter()
             .map(|t| {
                 t.get("translatedText")
                     .and_then(|x| x.as_str())
                     .map(str::to_string)
-                    .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))
+                    .ok_or_else(http::bad_shape)
             })
             .collect()
-    }
-
-    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
-        let req = TranslateRequest {
-            source: super::langs::Lang::Zh,
-            target: super::langs::Lang::En,
-            paragraphs: vec!["你好".to_string()],
-        };
-        self.translate(&req, cfg).await.map(|_| ())
     }
 }
 

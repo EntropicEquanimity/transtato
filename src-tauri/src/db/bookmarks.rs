@@ -229,12 +229,12 @@ pub mod commands {
     use crate::db::Db;
 
     #[tauri::command]
-    pub fn list_bookmarks(db: tauri::State<'_, Db>) -> Result<Vec<Bookmark>, AppError> {
+    pub async fn list_bookmarks(db: tauri::State<'_, Db>) -> Result<Vec<Bookmark>, AppError> {
         db.with(|c| super::list(c))
     }
 
     #[tauri::command]
-    pub fn add_bookmark(
+    pub async fn add_bookmark(
         db: tauri::State<'_, Db>,
         title: String,
         url: String,
@@ -244,17 +244,17 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn rename_bookmark(db: tauri::State<'_, Db>, id: i64, title: String) -> Result<(), AppError> {
+    pub async fn rename_bookmark(db: tauri::State<'_, Db>, id: i64, title: String) -> Result<(), AppError> {
         db.with(|c| super::rename(c, id, &title))
     }
 
     #[tauri::command]
-    pub fn delete_bookmark(db: tauri::State<'_, Db>, id: i64) -> Result<(), AppError> {
+    pub async fn delete_bookmark(db: tauri::State<'_, Db>, id: i64) -> Result<(), AppError> {
         db.with(|c| super::delete(c, id))
     }
 
     #[tauri::command]
-    pub fn move_bookmark(
+    pub async fn move_bookmark(
         db: tauri::State<'_, Db>,
         id: i64,
         parent_id: Option<i64>,
@@ -264,7 +264,7 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub fn make_folder_from_drop(
+    pub async fn make_folder_from_drop(
         db: tauri::State<'_, Db>,
         dragged_id: i64,
         target_id: i64,

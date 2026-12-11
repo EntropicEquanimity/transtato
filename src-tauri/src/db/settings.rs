@@ -4,7 +4,7 @@ use crate::error::{AppError, AppResult};
 
 /// Reads the JSON value stored under `key`. Returns `None` if the key does not exist.
 pub fn get(conn: &Connection, key: &str) -> AppResult<Option<serde_json::Value>> {
-    let mut stmt = conn.prepare("SELECT value FROM settings WHERE key = ?1")?;
+    let mut stmt = conn.prepare_cached("SELECT value FROM settings WHERE key = ?1")?;
     let mut rows = stmt.query_map([key], |row| row.get::<_, String>(0))?;
 
     if let Some(json_str) = rows.next() {
@@ -21,11 +21,11 @@ pub fn get(conn: &Connection, key: &str) -> AppResult<Option<serde_json::Value>>
 pub fn set(conn: &Connection, key: &str, value: &serde_json::Value) -> AppResult<()> {
     let json_str =
         serde_json::to_string(value).map_err(|e| AppError::Invalid(e.to_string()))?;
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO settings (key, value) VALUES (?1, ?2) \
          ON CONFLICT(key) DO UPDATE SET value = ?2",
-        rusqlite::params![key, json_str],
-    )?;
+    )?
+    .execute(rusqlite::params![key, json_str])?;
     Ok(())
 }
 

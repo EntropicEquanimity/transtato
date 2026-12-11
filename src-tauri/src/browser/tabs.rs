@@ -377,7 +377,6 @@ fn add_tab(
     if info.active {
         show_active(app)?;
         announce_active(app);
-        let _ = app.emit_to("main", "view-changed", "browse");
     } else {
         create_webview(app, info.id, url)?;
         if let Some(v) = app.get_webview(&tab_label(info.id)) {
@@ -520,7 +519,6 @@ pub fn navigate_active(app: &AppHandle, url: url::Url) -> AppResult<()> {
         }
         None => show_active(app)?,
     }
-    let _ = app.emit_to("main", "view-changed", "browse");
     Ok(())
 }
 

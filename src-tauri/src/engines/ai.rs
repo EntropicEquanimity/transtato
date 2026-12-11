@@ -18,8 +18,18 @@ pub fn system_instruction(source: Lang, target: Lang) -> String {
     )
 }
 
-/// Sends the whole batch numbered; if the reply doesn't parse back to the right
-/// number of paragraphs, retries each paragraph on its own once.
+/// The reply text, or a `BadResponse` when the model sent nothing.
+pub fn non_empty(text: String) -> Result<String, EngineError> {
+    if text.trim().is_empty() {
+        Err(EngineError::BadResponse("empty reply".into()))
+    } else {
+        Ok(text)
+    }
+}
+
+/// Sends the whole batch numbered. A multi-paragraph reply that doesn't parse back
+/// to the right number of paragraphs comes back as an empty list (a count mismatch),
+/// so the caller can split the batch and retry the halves.
 /// `call` takes the user message and returns the model's reply text.
 pub async fn run<F, Fut>(req: &TranslateRequest, call: F) -> Result<Vec<String>, EngineError>
 where
@@ -32,20 +42,7 @@ where
     }
     let reply = call(numbered(&req.paragraphs)).await?;
     match parse_numbered(&reply, n) {
-        Ok(v) => Ok(v),
-        Err(_) if n > 1 => {
-            let mut out = Vec::with_capacity(n);
-            for p in &req.paragraphs {
-                let reply = call(numbered(std::slice::from_ref(p))).await?;
-                out.extend(parse_numbered(&reply, 1)?);
-            }
-            Ok(out)
-        }
-        Err(e) => Err(e),
+        Err(_) if n > 1 => Ok(Vec::new()),
+        r => r,
     }
-}
-
-/// The tiny request used by every AI engine's `test`.
-pub fn test_request() -> TranslateRequest {
-    TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["你好".to_string()] }
 }

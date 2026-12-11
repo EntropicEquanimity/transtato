@@ -17,6 +17,12 @@ impl Engine for Azure {
     fn display_name(&self) -> &'static str {
         "Azure Translator"
     }
+    fn color(&self) -> &'static str {
+        "#4FC3F7"
+    }
+    fn free_note(&self) -> &'static str {
+        "Free for the first 2 million characters each month."
+    }
     fn needs_key(&self) -> bool {
         true
     }
@@ -27,7 +33,7 @@ impl Engine for Azure {
     }
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
-        let key = cfg.key.as_deref().filter(|k| !k.trim().is_empty()).ok_or(EngineError::BadKey)?;
+        let key = cfg.require_key()?;
         let url = format!(
             "{}?api-version=3.0&from={}&to={}",
             http::join(cfg.base_url.as_deref().unwrap_or(DEFAULT_BASE), "translate"),
@@ -39,33 +45,22 @@ impl Engine for Azure {
             let body: Vec<serde_json::Value> = slice.iter().map(|p| serde_json::json!({ "Text": p })).collect();
             let mut rb = http::client()
                 .post(&url)
-                .header("Ocp-Apim-Subscription-Key", key.trim())
+                .header("Ocp-Apim-Subscription-Key", key)
                 .json(&body);
             if let Some(region) = cfg.region.as_deref().filter(|r| !r.trim().is_empty()) {
                 rb = rb.header("Ocp-Apim-Subscription-Region", region.trim());
             }
             let v = http::send_json(rb).await?;
-            let arr = v
-                .as_array()
-                .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))?;
+            let arr = v.as_array().ok_or_else(http::bad_shape)?;
             for item in arr {
                 let text = item
                     .pointer("/translations/0/text")
                     .and_then(|t| t.as_str())
-                    .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))?;
+                    .ok_or_else(http::bad_shape)?;
                 out.push(text.to_string());
             }
         }
         Ok(out)
-    }
-
-    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
-        let req = TranslateRequest {
-            source: super::langs::Lang::Zh,
-            target: super::langs::Lang::En,
-            paragraphs: vec!["你好".to_string()],
-        };
-        self.translate(&req, cfg).await.map(|_| ())
     }
 }
 

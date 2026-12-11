@@ -13,21 +13,23 @@ pub struct OpenAiCompat {
     name: &'static str,
     default_base: &'static str,
     needs_key: bool,
+    color: &'static str,
+    free_note: &'static str,
 }
 
 impl OpenAiCompat {
     pub fn openai() -> Self {
-        Self { id: "openai", name: "OpenAI", default_base: "https://api.openai.com/v1", needs_key: true }
+        Self { id: "openai", name: "OpenAI", default_base: "https://api.openai.com/v1", needs_key: true, color: "#E57AA8", free_note: "Paid. You pay for what you translate." }
     }
     pub fn deepseek() -> Self {
-        Self { id: "deepseek", name: "DeepSeek", default_base: "https://api.deepseek.com/v1", needs_key: true }
+        Self { id: "deepseek", name: "DeepSeek", default_base: "https://api.deepseek.com/v1", needs_key: true, color: "#8E9AFF", free_note: "Paid, and usually very cheap." }
     }
     pub fn openrouter() -> Self {
-        Self { id: "openrouter", name: "OpenRouter", default_base: "https://openrouter.ai/api/v1", needs_key: true }
+        Self { id: "openrouter", name: "OpenRouter", default_base: "https://openrouter.ai/api/v1", needs_key: true, color: "#FF9E7A", free_note: "Pay as you go, with some free models." }
     }
     /// Ollama's default address; LM Studio usually listens on `http://127.0.0.1:1234/v1`.
     pub fn local() -> Self {
-        Self { id: "local", name: "Local model", default_base: "http://127.0.0.1:11434/v1", needs_key: false }
+        Self { id: "local", name: "Local model", default_base: "http://127.0.0.1:11434/v1", needs_key: false, color: "#B0BEC5", free_note: "Free. Runs on your own computer." }
     }
 
     fn base<'a>(&'a self, cfg: &'a EngineConfig) -> &'a str {
@@ -67,6 +69,12 @@ impl Engine for OpenAiCompat {
     fn display_name(&self) -> &'static str {
         self.name
     }
+    fn color(&self) -> &'static str {
+        self.color
+    }
+    fn free_note(&self) -> &'static str {
+        self.free_note
+    }
     fn needs_key(&self) -> bool {
         self.needs_key
     }
@@ -75,8 +83,8 @@ impl Engine for OpenAiCompat {
     }
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
-        if self.needs_key && cfg.key.as_deref().map(str::trim).unwrap_or("").is_empty() {
-            return Err(EngineError::BadKey);
+        if self.needs_key {
+            cfg.require_key()?;
         }
         let model = self.model(cfg).await?;
         let url = http::join(self.base(cfg), "chat/completions");
@@ -94,15 +102,12 @@ impl Engine for OpenAiCompat {
                 let v = http::send_json(self.auth(http::client().post(url).json(&body), cfg)).await?;
                 let msg = v
                     .pointer("/choices/0/message")
-                    .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))?;
+                    .ok_or_else(http::bad_shape)?;
                 if msg.get("refusal").map(|r| r.is_string()).unwrap_or(false) {
                     return Err(EngineError::BadResponse("the model declined".into()));
                 }
                 let text = msg.get("content").and_then(|c| c.as_str()).unwrap_or("");
-                if text.trim().is_empty() {
-                    return Err(EngineError::BadResponse("empty reply".into()));
-                }
-                Ok(text.to_string())
+                ai::non_empty(text.to_string())
             }
         })
         .await
@@ -113,7 +118,7 @@ impl Engine for OpenAiCompat {
             // Reaching the server and finding a model is enough.
             return self.model(cfg).await.map(|_| ());
         }
-        self.translate(&ai::test_request(), cfg).await.map(|_| ())
+        self.translate(&super::test_request(), cfg).await.map(|_| ())
     }
 }
 
@@ -170,42 +175,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn count_mismatch_retries_per_paragraph() {
+    async fn count_mismatch_returns_wrong_count_for_caller_to_split() {
         let server = MockServer::start().await;
-        // Whole batch comes back missing [2]...
-        Mock::given(method("POST"))
-            .and(body_json(json!({
-                "model": "m",
-                "messages": [
-                    {"role": "system", "content": ai::system_instruction(Lang::Ko, Lang::En)},
-                    {"role": "user", "content": "[1] 가\n\n[2] 나"},
-                ],
-            })))
-            .respond_with(reply("[1] A only"))
-            .expect(1)
-            .mount(&server)
-            .await;
-        // ...then each paragraph is asked alone.
-        for (src, dst) in [("가", "A"), ("나", "B")] {
-            Mock::given(method("POST"))
-                .and(body_json(json!({
-                    "model": "m",
-                    "messages": [
-                        {"role": "system", "content": ai::system_instruction(Lang::Ko, Lang::En)},
-                        {"role": "user", "content": format!("[1] {src}")},
-                    ],
-                })))
-                .respond_with(reply(&format!("[1] {dst}")))
-                .expect(1)
-                .mount(&server)
-                .await;
-        }
+        // The batch comes back missing [2]: one call, no per-paragraph retries here.
+        Mock::given(method("POST")).respond_with(reply("[1] A only")).expect(1).mount(&server).await;
         let out = OpenAiCompat::deepseek()
             .translate(&req(&["가", "나"]), &cfg(&server, Some("k"), Some("m")))
             .await
             .unwrap();
-        assert_eq!(out, vec!["A", "B"]);
-        assert_eq!(server.received_requests().await.unwrap().len(), 3);
+        assert_ne!(out.len(), 2);
     }
 
     #[tokio::test]

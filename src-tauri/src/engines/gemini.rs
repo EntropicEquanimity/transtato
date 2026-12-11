@@ -23,6 +23,12 @@ impl Engine for Gemini {
     fn display_name(&self) -> &'static str {
         "Gemini"
     }
+    fn color(&self) -> &'static str {
+        "#C59BFF"
+    }
+    fn free_note(&self) -> &'static str {
+        "Has a free plan with daily limits."
+    }
     fn needs_key(&self) -> bool {
         true
     }
@@ -31,19 +37,14 @@ impl Engine for Gemini {
     }
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
-        let key = cfg.key.as_deref().filter(|k| !k.trim().is_empty()).ok_or(EngineError::BadKey)?;
-        let model = cfg.model.as_deref().filter(|m| !m.trim().is_empty()).unwrap_or(DEFAULT_MODEL);
+        let key = cfg.require_key()?;
+        let model = cfg.model_or(DEFAULT_MODEL);
         let base = cfg.base_url.as_deref().unwrap_or(DEFAULT_BASE);
         let system = ai::system_instruction(req.source, req.target);
         ai::run(req, |user| {
             let system = system.clone();
             async move {
-                let mut url = reqwest::Url::parse(&http::join(
-                    base,
-                    &format!("v1beta/models/{model}:generateContent"),
-                ))
-                .map_err(|_| EngineError::BadResponse("bad address".into()))?;
-                url.query_pairs_mut().append_pair("key", key.trim());
+                let url = http::url_with_key(base, &format!("v1beta/models/{model}:generateContent"), key)?;
                 let body = json!({
                     "systemInstruction": {"parts": [{"text": system}]},
                     "contents": [{"role": "user", "parts": [{"text": user}]}],
@@ -54,17 +55,10 @@ impl Engine for Gemini {
                     .and_then(|p| p.as_array())
                     .ok_or_else(|| EngineError::BadResponse("empty or refused reply".into()))?;
                 let text: String = parts.iter().filter_map(|p| p.get("text").and_then(|t| t.as_str())).collect();
-                if text.trim().is_empty() {
-                    return Err(EngineError::BadResponse("empty reply".into()));
-                }
-                Ok(text)
+                ai::non_empty(text)
             }
         })
         .await
-    }
-
-    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
-        self.translate(&ai::test_request(), cfg).await.map(|_| ())
     }
 }
 
@@ -107,7 +101,7 @@ mod tests {
             .mount(&server)
             .await;
         let cfg = EngineConfig { key: Some("k".into()), base_url: Some(server.uri()), ..Default::default() };
-        let err = Gemini.translate(&ai::test_request(), &cfg).await.unwrap_err();
+        let err = Gemini.translate(&crate::engines::test_request(), &cfg).await.unwrap_err();
         assert!(matches!(err, EngineError::BadResponse(_)));
     }
 }

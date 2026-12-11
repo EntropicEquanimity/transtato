@@ -17,7 +17,11 @@
 //!    Bing blocked the request.
 //!
 //! The text limit is about 1000 characters per request, so each paragraph is sent on
-//! its own. The token is fetched once per `translate` call.
+//! its own. The scraped session is cached for 10 minutes; any failed request clears
+//! it and (when the session was a cached one) retries once with a fresh session.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
@@ -29,7 +33,14 @@ const DEFAULT_BASE: &str = "https://www.bing.com";
 
 pub struct BingFree;
 
+const SESSION_TTL: Duration = Duration::from_secs(600);
+
+static SESSION: Mutex<Option<(Instant, Session)>> = Mutex::new(None);
+
+#[derive(Clone)]
 struct Session {
+    /// The Bing address this session was scraped from.
+    base: String,
     ig: String,
     iid: String,
     key: String,
@@ -45,6 +56,12 @@ impl Engine for BingFree {
     fn display_name(&self) -> &'static str {
         "Bing Translator"
     }
+    fn color(&self) -> &'static str {
+        "#7BD389"
+    }
+    fn free_note(&self) -> &'static str {
+        "Free, no sign-up. Bing may block it if you translate a lot."
+    }
     fn needs_key(&self) -> bool {
         false
     }
@@ -54,22 +71,69 @@ impl Engine for BingFree {
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
         let base = cfg.base_url.as_deref().unwrap_or(DEFAULT_BASE);
-        let session = open_session(base).await?;
-        let mut out = Vec::with_capacity(req.paragraphs.len());
-        for (i, p) in req.paragraphs.iter().enumerate() {
-            if p.trim().is_empty() {
-                out.push(String::new());
-                continue;
+        let (session, cached) = match cached_session(base) {
+            Some(s) => (s, true),
+            None => (open_session(base).await?, false),
+        };
+        match translate_all(base, &session, req).await {
+            Ok(out) => {
+                store_session(session);
+                Ok(out)
             }
-            out.push(translate_one(base, &session, i + 1, req.source, req.target, p).await?);
+            Err(_) if cached => {
+                // The cached session may have expired: start over with a fresh one.
+                clear_session();
+                let session = open_session(base).await?;
+                match translate_all(base, &session, req).await {
+                    Ok(out) => {
+                        store_session(session);
+                        Ok(out)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Err(e) => {
+                clear_session();
+                Err(e)
+            }
         }
-        Ok(out)
     }
+}
 
-    async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
-        let req = TranslateRequest { source: Lang::Zh, target: Lang::En, paragraphs: vec!["你好".to_string()] };
-        self.translate(&req, cfg).await.map(|_| ())
+fn cached_session(base: &str) -> Option<Session> {
+    let guard = SESSION.lock().ok()?;
+    match guard.as_ref() {
+        Some((at, s)) if s.base == base && at.elapsed() < SESSION_TTL => Some(s.clone()),
+        _ => None,
     }
+}
+
+/// Keeps the session for reuse; a session already cached keeps its original timestamp.
+fn store_session(session: Session) {
+    if let Ok(mut guard) = SESSION.lock() {
+        match guard.as_ref() {
+            Some((at, s)) if s.base == session.base && at.elapsed() < SESSION_TTL => {}
+            _ => *guard = Some((Instant::now(), session)),
+        }
+    }
+}
+
+fn clear_session() {
+    if let Ok(mut guard) = SESSION.lock() {
+        *guard = None;
+    }
+}
+
+async fn translate_all(base: &str, session: &Session, req: &TranslateRequest) -> Result<Vec<String>, EngineError> {
+    let mut out = Vec::with_capacity(req.paragraphs.len());
+    for (i, p) in req.paragraphs.iter().enumerate() {
+        if p.trim().is_empty() {
+            out.push(String::new());
+            continue;
+        }
+        out.push(translate_one(base, session, i + 1, req.source, req.target, p).await?);
+    }
+    Ok(out)
 }
 
 async fn open_session(base: &str) -> Result<Session, EngineError> {
@@ -97,10 +161,10 @@ async fn open_session(base: &str) -> Result<Session, EngineError> {
     if let Some(e) = http::status_error(status, &html) {
         return Err(e);
     }
-    parse_page(&html, cookie)
+    parse_page(&html, cookie, base)
 }
 
-fn parse_page(html: &str, cookie: String) -> Result<Session, EngineError> {
+fn parse_page(html: &str, cookie: String, base: &str) -> Result<Session, EngineError> {
     let bad = || EngineError::BadResponse("Bing page layout changed".into());
     let ig = between(html, "IG:\"", "\"").ok_or_else(bad)?;
     let iid = between(html, "data-iid=\"", "\"").unwrap_or("translator.5028");
@@ -108,7 +172,7 @@ fn parse_page(html: &str, cookie: String) -> Result<Session, EngineError> {
     let mut it = params.split(',');
     let key = it.next().ok_or_else(bad)?.trim().to_string();
     let token = it.next().ok_or_else(bad)?.trim().trim_matches('"').to_string();
-    Ok(Session { ig: ig.to_string(), iid: iid.to_string(), key, token, cookie })
+    Ok(Session { base: base.to_string(), ig: ig.to_string(), iid: iid.to_string(), key, token, cookie })
 }
 
 fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
@@ -165,7 +229,7 @@ async fn translate_one(
         .and_then(|t| t.get("text"))
         .and_then(|t| t.as_str())
         .map(|t| t.to_string())
-        .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))
+        .ok_or_else(http::bad_shape)
 }
 
 #[cfg(test)]

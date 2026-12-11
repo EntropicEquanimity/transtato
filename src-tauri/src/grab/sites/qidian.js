@@ -11,29 +11,13 @@ var CONTENT = [
 ];
 var TITLE = ['h1.title', '.chapter-name', '.title-text', 'h1'];
 
-function first(selectors) {
-  for (var i = 0; i < selectors.length; i++) {
-    var el = document.querySelector(selectors[i]);
-    if (el) return el;
-  }
-  return null;
-}
-
 function paragraphText(p) {
-  var c = p.cloneNode(true);
-  var kids = c.querySelectorAll('*');
-  for (var i = kids.length - 1; i >= 0; i--) {
-    var el = kids[i];
-    var sig = (typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || '');
-    var numeric = el.children.length === 0 && /^\s*\d+\s*$/.test(el.textContent || '');
-    if ((/review|comment|duanping|para/i.test(sig) || numeric) && el.parentNode) el.parentNode.removeChild(el);
-  }
-  return (c.textContent || '').trim();
+  return ttClean(ttStripComments(p.cloneNode(true)).textContent);
 }
 
 return {
   extract: function () {
-    var root = first(CONTENT);
+    var root = ttFirst(CONTENT);
     if (!root) return null;
     var ps = root.querySelectorAll('p');
     if (ps.length < 3) return null;
@@ -42,9 +26,9 @@ return {
       var t = paragraphText(ps[i]);
       if (t) paragraphs.push(t);
     }
-    var titleEl = first(TITLE);
+    var titleEl = ttFirst(TITLE);
     return {
-      title: titleEl ? (titleEl.textContent || '').trim() : document.title,
+      title: titleEl ? ttClean(titleEl.textContent) : document.title,
       paragraphs: paragraphs,
       nextUrl: null
     };

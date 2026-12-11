@@ -11,6 +11,12 @@ export function isTauri(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
 
+/** Subscribes to a Tauri event; a no-op outside the app. */
+export async function on<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  return listen<T>(event, (ev) => cb(ev.payload));
+}
+
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   if (!isTauri()) {
     const raw = localStorage.getItem(`tt:${key}`);
@@ -117,18 +123,11 @@ export function listChapters(
     status: status ?? null,
   });
 }
+export function getNovel(id: number): Promise<Novel> {
+  return invoke("get_novel", { id });
+}
 export function getChapter(id: number): Promise<ChapterDetail> {
   return invoke("get_chapter", { id });
-}
-export function saveRawChapter(
-  novelId: number,
-  number: number,
-  part: number | null,
-  titleSrc: string,
-  url: string | null,
-  paragraphs: string[]
-): Promise<Chapter> {
-  return invoke("save_raw_chapter", { novelId, number, part, titleSrc, url, paragraphs });
 }
 /** Saves a chapter, splitting it into parts when it is longer than the Settings limit. */
 export function saveRawChapterSplit(
@@ -206,12 +205,8 @@ export function listEngines(): Promise<EngineInfo[]> {
 export function translate(paragraphIds: number[], engineIds: string[]): Promise<void> {
   return invoke("translate", { paragraphIds, engineIds });
 }
-export async function onTranslation(
-  cb: (e: TranslationEvent) => void
-): Promise<() => void> {
-  if (!isTauri()) return () => {};
-  return listen<TranslationEvent>("translation", (ev) => cb(ev.payload));
-}
+export const onTranslation = (cb: (e: TranslationEvent) => void) =>
+  on<TranslationEvent>("translation", cb);
 
 // ---- Import and export ----
 export interface ImportedChapter {
@@ -268,9 +263,6 @@ export interface UsageRow {
 export function setEngineKey(engineId: string, key: string): Promise<{ saved: boolean }> {
   return invoke("set_engine_key", { engineId, key });
 }
-export function engineHasKey(engineId: string): Promise<boolean> {
-  return invoke("engine_has_key", { engineId });
-}
 export function testEngine(engineId: string): Promise<unknown> {
   return invoke("test_engine", { engineId });
 }
@@ -285,9 +277,6 @@ export function setEngineConfig(engineId: string, config: EngineConfig): Promise
 }
 export function getUsage(): Promise<UsageRow[]> {
   return invoke("get_usage");
-}
-export function setFreeLimit(engineId: string, chars: number): Promise<void> {
-  return invoke("set_free_limit", { engineId, chars });
 }
 export function openUrl(url: string): Promise<void> {
   return invoke("open_url", { url });
@@ -417,9 +406,6 @@ export function tabMove(id: number, index: number): Promise<TabInfo[]> {
 export function tabReopenClosed(): Promise<TabInfo | null> {
   return invoke("tab_reopen_closed");
 }
-export function openDevtools(): Promise<void> {
-  return invoke("open_devtools");
-}
 export function grab(): Promise<GrabDone> {
   return invoke("grab");
 }
@@ -437,18 +423,12 @@ export function grabNext(n: number): Promise<void> {
 export function stopGrab(): Promise<void> {
   return invoke("stop_grab");
 }
-async function on<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
-  if (!isTauri()) return () => {};
-  return listen<T>(event, (ev) => cb(ev.payload));
-}
 export const onBrowserUrl = (cb: (url: string) => void) => on<string>("browser-url", cb);
 export const onBrowserTitle = (cb: (title: string) => void) => on<string>("browser-title", cb);
 export const onTabsChanged = (cb: (tabs: TabInfo[]) => void) =>
   on<TabInfo[]>("tabs-changed", cb);
 export type TabShortcut = "new" | "close" | "next" | "prev" | "reopen";
 export const onTabShortcut = (cb: (a: TabShortcut) => void) => on<TabShortcut>("tab-shortcut", cb);
-export const onViewChanged = (cb: (view: "browse" | "app") => void) =>
-  on<"browse" | "app">("view-changed", cb);
 export const onBatchProgress = (cb: (p: BatchProgress) => void) =>
   on<BatchProgress>("batch-progress", cb);
 /** Pop-up webview: the pop-up changed (null when hidden). */

@@ -27,7 +27,7 @@ describe("ChapterView", () => {
     const paras = Array.from({ length: 500 }, (_, i) => mk(i));
     render(
       <div style={{ height: 700 }}>
-        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[]} showDrafts onSelect={() => {}} />
+        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[]} showDrafts showRaws sourceLang="zh" onSelect={() => {}} />
       </div>
     );
     const n = screen.getAllByRole("button").length;
@@ -39,7 +39,7 @@ describe("ChapterView", () => {
     const paras = [mk(0, { draft: "My draft", staleDraft: true }), mk(1)];
     const onSelect = vi.fn();
     const { rerender } = render(
-      <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[1]} showDrafts onSelect={onSelect} />
+      <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[1]} showDrafts showRaws sourceLang="zh" onSelect={onSelect} />
     );
     expect(screen.getByText("My draft")).toBeInTheDocument();
     expect(screen.getByText("The source text changed since this draft")).toBeInTheDocument();
@@ -48,14 +48,14 @@ describe("ChapterView", () => {
     expect(onSelect).toHaveBeenCalledWith(0, false);
     fireEvent.click(screen.getByText("Paragraph 1"), { shiftKey: true });
     expect(onSelect).toHaveBeenLastCalledWith(1, true);
-    rerender(<ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[]} showDrafts={false} onSelect={onSelect} />);
+    rerender(<ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={paras} selected={[]} showDrafts={false} showRaws sourceLang="zh" onSelect={onSelect} />);
     expect(screen.queryByText("My draft")).toBeNull();
   });
 
   it("title row is the first child of the chapter view", () => {
     render(
       <div style={{ height: 700 }}>
-        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts onSelect={() => {}} />
+        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts showRaws sourceLang="zh" onSelect={() => {}} />
       </div>
     );
     const scroller = screen.getByTestId("chapter-scroll");
@@ -72,7 +72,7 @@ describe("ChapterView", () => {
     vi.mocked(ipc.updateChapterMeta).mockResolvedValue({ ...chap, titleEn: "Five!" });
     render(
       <div style={{ height: 700 }}>
-        <ChapterView chapter={chap} onChapterChange={onChange} paragraphs={[mk(0)]} selected={[]} showDrafts onSelect={() => {}} />
+        <ChapterView chapter={chap} onChapterChange={onChange} paragraphs={[mk(0)]} selected={[]} showDrafts showRaws sourceLang="zh" onSelect={() => {}} />
       </div>
     );
     const input = screen.getByLabelText("English title");
@@ -87,7 +87,7 @@ describe("ChapterView", () => {
     vi.mocked(ipc.updateChapterMeta).mockRejectedValue({ kind: "duplicate", message: "Chapter 6 already exists." });
     render(
       <div style={{ height: 700 }}>
-        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts onSelect={() => {}} />
+        <ChapterView chapter={chap} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts showRaws sourceLang="zh" onSelect={() => {}} />
       </div>
     );
     const num = screen.getByLabelText("Chapter number");

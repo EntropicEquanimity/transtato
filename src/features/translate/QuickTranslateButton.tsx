@@ -12,10 +12,11 @@ import {
 } from "@/lib/ipc";
 import GoogleNotice from "@/features/onboarding/GoogleNotice";
 import ConfirmDialog from "@/features/library/ConfirmDialog";
+import { enabledEngines } from "@/lib/engines";
 import { quickTranslate } from "./quickTranslate";
 
 export function pickDefaultEngine(engines: EngineInfo[], wanted: string | null): EngineInfo | null {
-  const on = engines.filter((e) => e.enabled).sort((a, b) => a.order - b.order);
+  const on = enabledEngines(engines);
   return on.find((e) => e.id === wanted) ?? on[0] ?? null;
 }
 

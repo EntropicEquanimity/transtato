@@ -10,6 +10,9 @@ export const statusLabels: Record<ChapterStatus, string> = {
   ready: "Ready",
 };
 
+/** Every status, in workflow order. */
+export const chapterStatuses = Object.keys(statusLabels) as ChapterStatus[];
+
 const tone: Record<ChapterStatus, string> = {
   raw: "#8A91A0",
   drafted: "#D9A21F",

@@ -4,8 +4,8 @@ import {
   chapterAsText,
   exportChapter,
   getChapter,
+  getNovel,
   getSetting,
-  listNovels,
   pickFolder,
   setChapterStatus,
   setSetting,
@@ -14,9 +14,9 @@ import {
   type ChapterStatus,
   type ExportFormat,
   type ExportMode,
-  type Lang,
+  type Novel,
 } from "@/lib/ipc";
-import { statusLabels } from "@/features/library/ChapterTable";
+import { chapterStatuses, statusLabels } from "@/features/library/ChapterTable";
 import ChapterView from "./ChapterView";
 import TranslatePanel from "./TranslatePanel";
 import PostPreviewDialog from "@/features/wordpress/PostPreviewDialog";
@@ -24,7 +24,6 @@ import { buildPostPlan, type PostPlan } from "@/features/wordpress/post";
 import QuickTranslate from "./QuickTranslateButton";
 import { selectionReducer } from "./selection";
 
-const statuses: ChapterStatus[] = ["raw", "drafted", "edited", "proofread", "ready"];
 const outline =
   "px-[14px] py-[9px] rounded-[8px] border border-[var(--tt-border)] text-[14px] text-[var(--tt-text)]";
 
@@ -34,17 +33,20 @@ export default function TranslatePage() {
   const [detail, setDetail] = useState<ChapterDetail | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, dispatch] = useReducer(selectionReducer, [] as number[]);
-  const [showDrafts, setShowDrafts] = useState(true);
-  const [showRaws, setShowRaws] = useState(true);
+  const [view, setView] = useState<"both" | "drafts" | "raws">("both");
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelRun, setPanelRun] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sourceLang, setSourceLang] = useState<Lang>("zh");
+  const [novel, setNovel] = useState<Novel | null>(null);
   const [postPlan, setPostPlan] = useState<PostPlan | null>(null);
   const [resolving, setResolving] = useState(id === null);
   const navigate = useNavigate();
   const pendingSave = useRef<Promise<void> | null>(null);
+  const lastSaved = useRef<number | null>(null);
   const novelId = detail?.chapter.novelId;
+  const showDrafts = view !== "raws";
+  const showRaws = view !== "drafts";
+  const sourceLang = novel?.sourceLang ?? "zh";
 
   // The novel's language picks the narration voice.
   useEffect(() => {
@@ -52,8 +54,8 @@ export default function TranslatePage() {
     let live = true;
     (async () => {
       try {
-        const found = (await listNovels()).find((n) => n.id === novelId);
-        if (live && found) setSourceLang(found.sourceLang);
+        const found = await getNovel(novelId);
+        if (live && found) setNovel(found);
       } catch {
         /* keep the default */
       }
@@ -87,12 +89,20 @@ export default function TranslatePage() {
     };
   }, [id, navigate]);
 
+  const onSelect = useCallback(
+    (index: number, shift: boolean) => dispatch({ type: shift ? "shiftClick" : "click", index }),
+    []
+  );
+
   const load = useCallback(async () => {
     if (id === null || Number.isNaN(id)) return;
     try {
       setDetail(await getChapter(id));
       setFailed(false);
-      setSetting("lastChapterId", id).catch(() => {});
+      if (lastSaved.current !== id) {
+        lastSaved.current = id;
+        setSetting("lastChapterId", id).catch(() => {});
+      }
     } catch {
       setFailed(true);
     }
@@ -147,9 +157,11 @@ export default function TranslatePage() {
   async function doExport() {
     setNotice(null);
     try {
-      const mode = await getSetting<ExportMode>("exportMode", "oneFile");
-      const format = await getSetting<ExportFormat>("exportFormat", "docx");
-      const last = await getSetting<string | null>("lastExportDir", null);
+      const [mode, format, last] = await Promise.all([
+        getSetting<ExportMode>("exportMode", "oneFile"),
+        getSetting<ExportFormat>("exportFormat", "docx"),
+        getSetting<string | null>("lastExportDir", null),
+      ]);
       const dir = await pickFolder(last);
       if (!dir) return;
       const files = await exportChapter(chapter.id, mode, format, dir);
@@ -179,9 +191,8 @@ export default function TranslatePage() {
       await pendingSave.current;
       const fresh = await getChapter(chapter.id);
       setDetail(fresh);
-      const novel = (await listNovels()).find((n) => n.id === fresh.chapter.novelId);
-      if (!novel) throw new Error("novel missing");
-      setPostPlan(buildPostPlan(novel, fresh.chapter, fresh.paragraphs));
+      const freshNovel = await getNovel(fresh.chapter.novelId);
+      setPostPlan(buildPostPlan(freshNovel, fresh.chapter, fresh.paragraphs));
     } catch {
       setNotice("Couldn't load this novel's details for the post.");
     }
@@ -214,7 +225,7 @@ export default function TranslatePage() {
               onChange={(e) => changeStatus(e.target.value as ChapterStatus)}
               className="px-[8px] py-[6px] rounded-[8px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]"
             >
-              {statuses.map((s) => (
+              {chapterStatuses.map((s) => (
                 <option key={s} value={s}>
                   {statusLabels[s]}
                 </option>
@@ -244,20 +255,14 @@ export default function TranslatePage() {
           </span>
           <button
             type="button"
-            onClick={() => {
-              setShowDrafts((v) => !v);
-              setShowRaws(true);
-            }}
+            onClick={() => setView(showDrafts ? "raws" : "both")}
             className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px]"
           >
             {showDrafts ? "Hide drafts" : "Show drafts"}
           </button>
           <button
             type="button"
-            onClick={() => {
-              setShowRaws((v) => !v);
-              setShowDrafts(true);
-            }}
+            onClick={() => setView(showRaws ? "drafts" : "both")}
             className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px]"
           >
             {showRaws ? "Hide raws" : "Show raws"}
@@ -291,9 +296,7 @@ export default function TranslatePage() {
             showDrafts={showDrafts}
             showRaws={showRaws}
             sourceLang={sourceLang}
-            onSelect={(index, shift) =>
-              dispatch({ type: shift ? "shiftClick" : "click", index })
-            }
+            onSelect={onSelect}
           />
         </div>
       </div>

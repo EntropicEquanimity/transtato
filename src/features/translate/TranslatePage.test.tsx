@@ -18,7 +18,7 @@ vi.mock("@/lib/ipc", () => ({
   chapterAsText: vi.fn(),
   exportChapter: vi.fn(),
   pickFolder: vi.fn(),
-  listNovels: vi.fn(),
+  getNovel: vi.fn().mockResolvedValue(undefined),
   showView: vi.fn(),
 }));
 
@@ -99,10 +99,10 @@ describe("TranslatePage new post", () => {
     vi.mocked(ipc.updateChapterMeta).mockImplementation(
       () => new Promise((res) => setTimeout(() => { saved = true; res(edited); }, 30))
     );
-    vi.mocked(ipc.listNovels).mockResolvedValue([
-      { id: 1, titleSrc: "", titleEn: "N", sourceLang: "zh", site: "", bookUrlPrefix: null, updatedAt: "",
-        status: "inProgress", acronym: "nv", wpCategory: "c", wpTags: [], chapterType: "", chaptersTotal: 1, chaptersDone: 0 },
-    ]);
+    vi.mocked(ipc.getNovel).mockResolvedValue({
+      id: 1, titleSrc: "", titleEn: "N", sourceLang: "zh", site: "", bookUrlPrefix: null, updatedAt: "",
+      status: "inProgress", acronym: "nv", wpCategory: "c", wpTags: [], chapterType: "",
+    });
     setup({}, "/translate/7");
     const title = await screen.findByDisplayValue("Seven");
     await userEvent.clear(title);

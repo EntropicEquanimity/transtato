@@ -1,19 +1,39 @@
 //! Shared HTTP plumbing for the engines.
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use super::EngineError;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Transtato/0.1";
 
-/// One client per call is cheap enough; engines are called a few times per chapter.
+static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+/// A clone of the shared client (cloning is cheap), so connections are reused.
 pub fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .connect_timeout(Duration::from_secs(15))
-        .user_agent(USER_AGENT)
-        .build()
-        .expect("http client builds")
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(60))
+                .connect_timeout(Duration::from_secs(15))
+                .user_agent(USER_AGENT)
+                .build()
+                .expect("http client builds")
+        })
+        .clone()
+}
+
+/// The error for a reply that parsed but didn't have the expected fields.
+pub fn bad_shape() -> EngineError {
+    EngineError::BadResponse("unexpected reply shape".into())
+}
+
+/// `base` + `path` as a URL with `?key=` appended (the key is URL-encoded).
+pub fn url_with_key(base: &str, path: &str, key: &str) -> Result<reqwest::Url, EngineError> {
+    let mut url = reqwest::Url::parse(&join(base, path))
+        .map_err(|_| EngineError::BadResponse("bad address".into()))?;
+    url.query_pairs_mut().append_pair("key", key.trim());
+    Ok(url)
 }
 
 /// Joins a base URL and a path without doubling the slash.

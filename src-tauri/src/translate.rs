@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -8,7 +8,7 @@ use crate::db::Db;
 use crate::engines::langs::Lang;
 use crate::engines::manage::engine_config;
 use crate::engines::registry::Registry;
-use crate::engines::{Engine, EngineError, TranslateRequest};
+use crate::engines::{pack_by_len, Engine, EngineError, TranslateRequest};
 use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -32,38 +32,63 @@ type Emit<'a> = &'a (dyn Fn(TranslationEvent) + Send + Sync);
 
 struct Para {
     id: i64,
+    /// The novel this paragraph belongs to.
+    #[allow(dead_code)]
+    novel_id: i64,
     text: String,
     lang: Option<Lang>,
 }
 
+/// SQLite's default cap on bound parameters is 999; stay well under it.
+const IN_BATCH: usize = 500;
+
+fn placeholders(n: usize) -> String {
+    vec!["?"; n].join(",")
+}
+
+/// Loads the requested paragraphs in the requested order (unknown ids are skipped).
 fn load_paragraphs(db: &Db, ids: &[i64]) -> AppResult<Vec<Para>> {
     db.with(|conn| {
-        let mut stmt = conn.prepare(
-            "SELECT p.text, n.source_lang FROM paragraphs p \
-             JOIN chapters c ON c.id = p.chapter_id \
-             JOIN novels n ON n.id = c.novel_id WHERE p.id = ?1",
-        )?;
-        let mut out = Vec::new();
-        for &id in ids {
-            let row = stmt.query_row([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
-            match row {
-                Ok((text, lang)) => out.push(Para { id, text, lang: Lang::parse(&lang) }),
-                Err(rusqlite::Error::QueryReturnedNoRows) => {}
-                Err(e) => return Err(e.into()),
+        let mut found: HashMap<i64, (i64, String, String)> = HashMap::new();
+        for batch in ids.chunks(IN_BATCH) {
+            let sql = format!(
+                "SELECT p.id, n.id, p.text, n.source_lang FROM paragraphs p                  JOIN chapters c ON c.id = p.chapter_id                  JOIN novels n ON n.id = c.novel_id WHERE p.id IN ({})",
+                placeholders(batch.len())
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(batch), |r| {
+                Ok((r.get::<_, i64>(0)?, (r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))
+            })?;
+            for row in rows {
+                let (id, rest) = row?;
+                found.insert(id, rest);
             }
         }
-        Ok(out)
+        Ok(ids
+            .iter()
+            .filter_map(|id| {
+                let (novel_id, text, lang) = found.get(id)?.clone();
+                Some(Para { id: *id, novel_id, text, lang: Lang::parse(&lang) })
+            })
+            .collect())
     })
 }
 
 fn load_cached(db: &Db, engine_id: &str, ids: &[i64]) -> AppResult<HashMap<i64, String>> {
     db.with(|conn| {
-        let mut stmt =
-            conn.prepare("SELECT text FROM engine_results WHERE paragraph_id = ?1 AND engine_id = ?2")?;
         let mut map = HashMap::new();
-        for &id in ids {
-            if let Ok(t) = stmt.query_row(rusqlite::params![id, engine_id], |r| r.get::<_, String>(0)) {
-                map.insert(id, t);
+        for batch in ids.chunks(IN_BATCH) {
+            let sql = format!(
+                "SELECT paragraph_id, text FROM engine_results WHERE engine_id = ?1 AND paragraph_id IN ({})",
+                (2..batch.len() + 2).map(|i| format!("?{i}")).collect::<Vec<_>>().join(",")
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let params: Vec<&dyn rusqlite::ToSql> =
+                std::iter::once(&engine_id as &dyn rusqlite::ToSql).chain(batch.iter().map(|i| i as &dyn rusqlite::ToSql)).collect();
+            let rows = stmt.query_map(params.as_slice(), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (id, text) = row?;
+                map.insert(id, text);
             }
         }
         Ok(map)
@@ -88,22 +113,10 @@ fn store_results(db: &Db, engine_id: &str, rows: &[(i64, &str)], chars: i64) -> 
 
 /// Greedy packing: a chunk never exceeds `limit` unless one paragraph alone does.
 fn chunk<'a>(paras: &[&'a Para], limit: usize) -> Vec<Vec<&'a Para>> {
-    let mut chunks: Vec<Vec<&Para>> = Vec::new();
-    let mut size = 0usize;
-    for &p in paras {
-        let len = p.text.chars().count();
-        match chunks.last_mut() {
-            Some(cur) if size + len <= limit => {
-                cur.push(p);
-                size += len;
-            }
-            _ => {
-                chunks.push(vec![p]);
-                size = len;
-            }
-        }
-    }
-    chunks
+    pack_by_len(paras, |p| p.text.chars().count(), 0, limit)
+        .into_iter()
+        .map(|g| g.into_iter().copied().collect())
+        .collect()
 }
 
 fn error_event(engine_id: &str, paragraph_id: i64, err: &EngineError) -> TranslationEvent {
@@ -153,7 +166,7 @@ async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit
         return;
     }
 
-    let cfg = match db.with(|conn| engine_config(conn, id, crate::keys::get(id))) {
+    let cfg = match engine_config(db, engine.as_ref()) {
         Ok(c) => c,
         Err(e) => {
             fail_all(&pending, &EngineError::Network(e.to_string()));
@@ -170,19 +183,27 @@ async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit
             None => groups.push((lang, vec![p])),
         }
     }
-    let chunks: Vec<(Lang, Vec<&Para>)> = groups
+    let mut queue: VecDeque<(Lang, Vec<&Para>)> = groups
         .into_iter()
         .flat_map(|(lang, ps)| chunk(&ps, engine.max_chars_per_request()).into_iter().map(move |c| (lang, c)))
         .collect();
 
-    for (i, (lang, ch)) in chunks.iter().enumerate() {
+    while let Some((lang, ch)) = queue.pop_front() {
         let req = TranslateRequest {
-            source: *lang,
+            source: lang,
             target: Lang::En,
             paragraphs: ch.iter().map(|p| p.text.clone()).collect(),
         };
         let result = match engine.translate(&req, &cfg).await {
             Ok(out) if out.len() == ch.len() => Ok(out),
+            Ok(_) if ch.len() > 1 => {
+                // The engine merged or dropped lines: split the chunk in half and retry
+                // each half (down to single paragraphs) instead of failing everything.
+                let mid = ch.len() / 2;
+                queue.push_front((lang, ch[mid..].to_vec()));
+                queue.push_front((lang, ch[..mid].to_vec()));
+                continue;
+            }
             Ok(out) => Err(EngineError::BadResponse(format!("expected {} results, got {}", ch.len(), out.len()))),
             Err(e) => Err(e),
         };
@@ -191,7 +212,7 @@ async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit
                 let rows: Vec<(i64, &str)> = ch.iter().map(|p| p.id).zip(out.iter().map(|s| s.as_str())).collect();
                 let chars: i64 = ch.iter().map(|p| p.text.chars().count() as i64).sum();
                 if let Err(e) = store_results(db, id, &rows, chars) {
-                    fail_all(ch, &EngineError::Network(e.to_string()));
+                    fail_all(&ch, &EngineError::Network(e.to_string()));
                     return;
                 }
                 for (pid, text) in rows {
@@ -200,7 +221,8 @@ async fn run_engine(db: &Db, engine: Arc<dyn Engine>, paras: &[Para], emit: Emit
             }
             Err(err) => {
                 // Stop this engine: this chunk and everything after it gets the error.
-                for (_, rest) in &chunks[i..] {
+                fail_all(&ch, &err);
+                for (_, rest) in &queue {
                     fail_all(rest, &err);
                 }
                 return;
@@ -276,27 +298,42 @@ mod tests {
         limit: usize,
         calls: Arc<AtomicUsize>,
         fail: bool,
+        /// Merges lines (returns one result fewer) for requests of more than one paragraph.
+        merge_multi: bool,
+        /// Fails with RateLimited when a single-paragraph request contains this text.
+        fail_on: Option<&'static str>,
+        needs_key: bool,
     }
 
     #[async_trait]
     impl Engine for MockEngine {
         fn id(&self) -> &'static str { self.id }
         fn display_name(&self) -> &'static str { "Mock" }
-        fn needs_key(&self) -> bool { false }
+        fn needs_key(&self) -> bool { self.needs_key }
         fn max_chars_per_request(&self) -> usize { self.limit }
         async fn translate(&self, req: &TranslateRequest, _cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            if self.fail {
+            if self.fail || self.fail_on.is_some_and(|t| req.paragraphs.len() == 1 && req.paragraphs[0].contains(t)) {
                 return Err(EngineError::RateLimited);
             }
-            Ok(req.paragraphs.iter().map(|p| format!("T:{p}")).collect())
+            let mut out: Vec<String> = req.paragraphs.iter().map(|p| format!("T:{p}")).collect();
+            if self.merge_multi && out.len() > 1 {
+                out.pop();
+            }
+            Ok(out)
         }
         async fn test(&self, _cfg: &EngineConfig) -> Result<(), EngineError> { Ok(()) }
     }
 
     fn mock(id: &'static str, limit: usize, fail: bool) -> (Arc<dyn Engine>, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
-        (Arc::new(MockEngine { id, limit, calls: calls.clone(), fail }), calls)
+        let e = MockEngine { id, limit, calls: calls.clone(), fail, merge_multi: false, fail_on: None, needs_key: false };
+        (Arc::new(e), calls)
+    }
+
+    fn mock_with(id: &'static str, limit: usize, merge_multi: bool, fail_on: Option<&'static str>) -> Arc<dyn Engine> {
+        let calls = Arc::new(AtomicUsize::new(0));
+        Arc::new(MockEngine { id, limit, calls, fail: false, merge_multi, fail_on, needs_key: false })
     }
 
     fn seed(db: &Db, texts: &[String]) -> Vec<i64> {
@@ -373,12 +410,42 @@ mod tests {
         assert_eq!(used.iter().find(|r| r.engine_id == "a").unwrap().chars, 300);
     }
 
+    #[tokio::test]
+    async fn merged_lines_split_and_retry_down_to_singles() {
+        let db = Db::open_in_memory().unwrap();
+        let texts: Vec<String> = ["一", "二", "三", "四", "五"].iter().map(|s| s.to_string()).collect();
+        let ids = seed(&db, &texts);
+        let reg = Registry::new(vec![mock_with("m", 1000, true, None)]);
+        let events = run(&db, &reg, &ids, &["m"]).await;
+        assert_eq!(events.len(), 5);
+        for (ev, (id, t)) in events.iter().zip(ids.iter().zip(&texts)) {
+            assert_eq!(ev.paragraph_id, *id);
+            assert_eq!(ev.text.as_deref(), Some(format!("T:{t}").as_str()));
+        }
+    }
+
+    #[tokio::test]
+    async fn real_error_still_fails_the_rest() {
+        let db = Db::open_in_memory().unwrap();
+        let texts: Vec<String> = ["一", "二", "三", "四"].iter().map(|s| s.to_string()).collect();
+        let ids = seed(&db, &texts);
+        // Merges multi-paragraph requests, and the single paragraph "三" is a real error.
+        let reg = Registry::new(vec![mock_with("m", 1000, true, Some("三"))]);
+        let events = run(&db, &reg, &ids, &["m"]).await;
+        assert_eq!(events.len(), 4);
+        // 一 and 二 translate; 三 fails with the real error; 四 (later) gets it too.
+        assert!(events[0].text.is_some() && events[1].text.is_some());
+        for ev in &events[2..] {
+            assert_eq!(ev.error.as_ref().unwrap().kind, "rateLimited");
+        }
+    }
+
     #[test]
     fn oversized_paragraph_gets_its_own_chunk() {
         let ps: Vec<Para> = [10, 500, 10]
             .iter()
             .enumerate()
-            .map(|(i, n)| Para { id: i as i64, text: "x".repeat(*n), lang: Some(Lang::Zh) })
+            .map(|(i, n)| Para { id: i as i64, novel_id: 1, text: "x".repeat(*n), lang: Some(Lang::Zh) })
             .collect();
         let refs: Vec<&Para> = ps.iter().collect();
         assert_eq!(chunk(&refs, 100).iter().map(|c| c.len()).collect::<Vec<_>>(), vec![1, 1, 1]);
@@ -389,7 +456,15 @@ mod tests {
         crate::keys::use_mock_store();
         let db = Db::open_in_memory().unwrap();
         crate::keys::set_engine_key("a".into(), "SECRET123".into()).unwrap();
-        let (e, _) = mock("a", 100, false);
+        let e: Arc<dyn Engine> = Arc::new(MockEngine {
+            id: "a",
+            limit: 100,
+            calls: Arc::new(AtomicUsize::new(0)),
+            fail: false,
+            merge_multi: false,
+            fail_on: None,
+            needs_key: true,
+        });
         let reg = Registry::new(vec![e]);
         db.with(|c| {
             let mut s = crate::engines::manage::load(c)?;

@@ -16,11 +16,11 @@ import {
 import AddNovelDialog from "./AddNovelDialog";
 import ConfirmDialog from "./ConfirmDialog";
 import EditNovelDialog from "./EditNovelDialog";
-import ChapterTable, { statusLabels } from "./ChapterTable";
+import ChapterTable, { chapterStatuses, statusLabels } from "./ChapterTable";
 import ImportDialog from "./ImportDialog";
 import NovelCard from "./NovelCard";
 
-const filters: (ChapterStatus | null)[] = [null, "raw", "drafted", "edited", "proofread", "ready"];
+const filters: (ChapterStatus | null)[] = [null, ...chapterStatuses];
 
 export default function LibraryPage() {
   const [novels, setNovels] = useState<NovelSummary[]>([]);

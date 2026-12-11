@@ -43,11 +43,6 @@ pub fn set_engine_key(engine_id: String, key: String) -> AppResult<Saved> {
     Ok(Saved { saved: true })
 }
 
-#[tauri::command]
-pub fn engine_has_key(engine_id: String) -> bool {
-    get(&engine_id).is_some()
-}
-
 #[cfg(test)]
 pub fn use_mock_store() {
     use std::sync::Once;

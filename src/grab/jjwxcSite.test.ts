@@ -1,9 +1,11 @@
 // The JJWXC grab helper (src-tauri/src/grab/sites/jjwxc.js) run against the page's live markup.
 import { describe, expect, it, beforeEach } from "vitest";
+import prelude from "../../src-tauri/src/grab/sites/prelude.js?raw";
 import helper from "../../src-tauri/src/grab/sites/jjwxc.js?raw";
 
 type Site = { extract: () => { title: string; paragraphs: string[]; nextUrl: null } | null } | null;
-const load = (): Site => new Function(helper)() as Site;
+const load = (): Site => new Function(`${prelude}
+${helper}`)() as Site;
 
 const para = (id: number, text: string, count: number) =>
   `<span class="onebook_paragraph_comment_anchor" data-paragraph-id="${id}"><span class="onebook_paragraph_comment_text">\n　　${text}</span>` +

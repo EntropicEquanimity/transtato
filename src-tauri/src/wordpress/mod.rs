@@ -256,7 +256,10 @@ pub fn timed_out_result(fill: &Fill) -> FillResult {
 
 /// The script evaluated in the editor page: the plan as a JSON literal, then `fill.js`.
 pub fn build_script(plan: &PostPlan) -> Result<String, AppError> {
-    let json = serde_json::to_string(plan).map_err(|e| AppError::Invalid(e.to_string()))?;
+    let mut value = serde_json::to_value(plan).map_err(|e| AppError::Invalid(e.to_string()))?;
+    // The script never sees mode names, only whether to save a draft.
+    value["saveDraft"] = plan.mode.saves().into();
+    let json = serde_json::to_string(&value).map_err(|e| AppError::Invalid(e.to_string()))?;
     // A JSON document is a valid JS expression; escape `<` so no text can look like markup.
     let json = json.replace('<', "\\u003c");
     Ok(format!("var __PLAN = {json};\n{FILL_JS}"))
@@ -505,6 +508,10 @@ mod tests {
         assert_eq!(back.content, nasty);
         assert!(s.contains("wp_fill_result"));
         assert!(s.contains("\"mode\":\"open\""));
+        assert!(s.contains("\"saveDraft\":false"));
+        let mut p = plan("x");
+        p.mode = PostMode::DraftOpen;
+        assert!(build_script(&p).unwrap().contains("\"saveDraft\":true"));
     }
 
     #[test]
@@ -563,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn fill_script_saves_only_in_draft_modes() {
+    fn fill_script_saves_only_when_plan_says_draft() {
         // Git may check the script out with CRLF endings (Windows CI).
         let js = FILL_JS.replace("\r\n", "\n");
         assert_eq!(js.matches("savePost").count(), 1);
@@ -574,8 +581,8 @@ mod tests {
         assert!(start < at && at < end, "savePost outside saveDraft");
         // ...which is called once, behind the mode check.
         assert_eq!(FILL_JS.matches("saveDraft(").count(), 2);
-        assert!(FILL_JS.contains("if (wantsDraft) await saveDraft();"));
-        assert!(FILL_JS.contains("var wantsDraft = plan.mode === 'draft' || plan.mode === 'draftOpen';"));
+        assert!(FILL_JS.contains("if (plan.saveDraft) await saveDraft();"));
+        assert!(!FILL_JS.contains("plan.mode"));
         // It refuses to save anything that isn't a draft.
         assert!(FILL_JS.contains("status !== 'draft' && status !== 'auto-draft'"));
         assert!(FILL_JS.contains("didPostSaveRequestSucceed"));

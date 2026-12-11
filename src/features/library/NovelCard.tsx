@@ -1,13 +1,6 @@
-import type { Lang, NovelStatus, NovelSummary } from "@/lib/ipc";
+import type { NovelStatus, NovelSummary } from "@/lib/ipc";
+import { langLabel } from "@/lib/langs";
 import NovelMenu, { novelStatusLabels } from "./NovelMenu";
-
-export const langLabels: Record<Lang, string> = {
-  zh: "Chinese (Simplified)",
-  zhHant: "Chinese (Traditional)",
-  ja: "Japanese",
-  ko: "Korean",
-  en: "English",
-};
 
 export default function NovelCard({
   novel,
@@ -52,7 +45,7 @@ export default function NovelCard({
           <span className="text-[16px] font-medium">{novel.titleSrc}</span>
           <span className="text-[13px] text-[var(--tt-text)]">{novel.titleEn}</span>
           <span className="text-[12px] text-[var(--tt-muted)]">
-            {novel.site} · {langLabels[novel.sourceLang]}
+            {novel.site} · {langLabel(novel.sourceLang)}
           </span>
           <span className="self-start mt-[2px] px-[8px] py-[2px] rounded-full text-[11px] border border-[var(--tt-border)] text-[var(--tt-muted)]">
             {novelStatusLabels[novel.status]}

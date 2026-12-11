@@ -23,7 +23,7 @@ vi.mock("@/lib/ipc", async (orig) => ({
   ...(await orig<typeof import("@/lib/ipc")>()),
   getSetting: vi.fn(),
   setSetting: vi.fn(),
-  listNovels: vi.fn(),
+  getNovel: vi.fn().mockResolvedValue(undefined),
   listChapters: vi.fn(),
   getChapter: vi.fn(),
   listEngines: vi.fn(),
@@ -69,7 +69,7 @@ beforeEach(() => {
     (k === "tourSeen.firstRun" ? seen : k === "googleNoticeSeen" ? true : d) as never
   );
   vi.mocked(ipc.setSetting).mockResolvedValue(undefined);
-  vi.mocked(ipc.listNovels).mockResolvedValue([]);
+  vi.mocked(ipc.getNovel).mockResolvedValue(undefined as never);
   vi.mocked(ipc.listChapters).mockResolvedValue([]);
   vi.mocked(ipc.getChapter).mockResolvedValue(detail);
   vi.mocked(ipc.listEngines).mockResolvedValue([eng("google_free", "Google Translate", 1), eng("deepl", "DeepL", 2)]);

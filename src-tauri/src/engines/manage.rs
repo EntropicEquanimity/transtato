@@ -6,8 +6,8 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::registry::{self, Registry};
-use super::EngineConfig;
+use super::registry::Registry;
+use super::{Engine, EngineConfig};
 use crate::db::{Db, settings};
 use crate::error::{AppError, AppResult};
 
@@ -58,9 +58,14 @@ impl EngineSettings {
     }
 }
 
-/// Builds the engine config for a call. `key` comes from the credential store.
-pub fn engine_config(conn: &Connection, engine_id: &str, key: Option<String>) -> AppResult<EngineConfig> {
-    let cfg = load(conn)?.config.remove(engine_id).unwrap_or_default();
+/// Builds the engine config for a call. The settings are read under the database
+/// lock; the key (only for engines that use one) is fetched from the credential
+/// store afterwards, outside it.
+pub fn engine_config(db: &Db, engine: &dyn Engine) -> AppResult<EngineConfig> {
+    let id = engine.id();
+    let cfg = db.with(|conn| Ok(load(conn)?.config.remove(id).unwrap_or_default()))?;
+    // Keyless engines can still use a stored key (a local server behind a token).
+    let key = crate::keys::get(id);
     Ok(EngineConfig { key, base_url: cfg.base_url, model: cfg.model, region: cfg.region })
 }
 
@@ -77,15 +82,19 @@ pub struct EngineInfo {
     pub free_note: String,
 }
 
-/// Pure listing logic; `has_key` is injected so it can be tested without the credential store.
+/// Test entry point for the listing logic: reads settings from `conn`.
+#[cfg(test)]
 pub fn build_list(
     registry: &Registry,
     conn: &Connection,
     has_key: &dyn Fn(&str) -> bool,
 ) -> AppResult<Vec<EngineInfo>> {
-    let s = load(conn)?;
+    Ok(list_from(registry, &load(conn)?, has_key))
+}
+
+fn list_from(registry: &Registry, s: &EngineSettings, has_key: &dyn Fn(&str) -> bool) -> Vec<EngineInfo> {
     let order = s.effective_order(&registry.ids());
-    Ok(order
+    order
         .iter()
         .enumerate()
         .filter_map(|(i, id)| {
@@ -97,16 +106,17 @@ pub fn build_list(
                 has_key: has_key(id),
                 enabled: s.is_enabled(id),
                 order: i,
-                color: registry::color(id).to_string(),
-                free_note: registry::free_note(id).to_string(),
+                color: e.color().to_string(),
+                free_note: e.free_note().to_string(),
             })
         })
-        .collect())
+        .collect()
 }
 
 #[tauri::command]
 pub fn list_engines(db: tauri::State<'_, Db>, registry: tauri::State<'_, Arc<Registry>>) -> AppResult<Vec<EngineInfo>> {
-    db.with(|conn| build_list(&registry, conn, &|id| crate::keys::get(id).is_some()))
+    let settings = db.with(|c| load(c))?;
+    Ok(list_from(&registry, &settings, &|id| crate::keys::get(id).is_some()))
 }
 
 #[tauri::command]
@@ -145,6 +155,6 @@ pub async fn test_engine(
     let engine = registry
         .get(&engine_id)
         .ok_or_else(|| AppError::NotFound("That translator".to_string()))?;
-    let cfg = db.with(|conn| engine_config(conn, &engine_id, crate::keys::get(&engine_id)))?;
+    let cfg = engine_config(&db, engine.as_ref())?;
     engine.test(&cfg).await.map_err(AppError::from)
 }

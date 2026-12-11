@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { getSetting, setSetting, updateChapterMeta, type Chapter, type Lang, type Paragraph } from "@/lib/ipc";
 import { useNarration } from "@/features/narration/useNarration";
@@ -7,6 +7,10 @@ import NarrationIntro from "@/features/narration/NarrationIntro";
 
 const field =
   "px-[8px] py-[5px] rounded-[8px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)] text-[14px]";
+
+function draftOf(c: Chapter) {
+  return { titleEn: c.titleEn, number: String(c.number), part: c.part === null ? "" : String(c.part) };
+}
 
 function TitleRow({
   chapter,
@@ -17,21 +21,20 @@ function TitleRow({
   onChange: (c: Chapter) => void;
   pendingSave?: { current: Promise<void> | null };
 }) {
-  const [titleEn, setTitleEn] = useState(chapter.titleEn);
-  const [number, setNumber] = useState(String(chapter.number));
-  const [part, setPart] = useState(chapter.part === null ? "" : String(chapter.part));
+  const [draft, setDraft] = useState(() => draftOf(chapter));
   const [error, setError] = useState<string | null>(null);
+  const { titleEn, number, part } = draft;
 
-  useEffect(() => {
-    setTitleEn(chapter.titleEn);
-    setNumber(String(chapter.number));
-    setPart(chapter.part === null ? "" : String(chapter.part));
-  }, [chapter.id, chapter.titleEn, chapter.number, chapter.part]);
+  // A saved or switched chapter replaces whatever is typed (resetting during render, so no flash).
+  const sig = `${chapter.id}|${chapter.titleEn}|${chapter.number}|${chapter.part}`;
+  const [seen, setSeen] = useState(sig);
+  if (seen !== sig) {
+    setSeen(sig);
+    setDraft(draftOf(chapter));
+  }
 
   function revert() {
-    setTitleEn(chapter.titleEn);
-    setNumber(String(chapter.number));
-    setPart(chapter.part === null ? "" : String(chapter.part));
+    setDraft(draftOf(chapter));
   }
 
   function save(patch: { titleEn?: string; number?: number; part?: number | null }) {
@@ -84,7 +87,7 @@ function TitleRow({
             min={0}
             aria-label="Chapter number"
             value={number}
-            onChange={(e) => setNumber(e.target.value)}
+            onChange={(e) => setDraft((d) => ({ ...d, number: e.target.value }))}
             onBlur={saveNumber}
             onKeyDown={onEnter}
             className={`${field} w-[80px]`}
@@ -98,7 +101,7 @@ function TitleRow({
             aria-label="Part"
             placeholder="none"
             value={part}
-            onChange={(e) => setPart(e.target.value)}
+            onChange={(e) => setDraft((d) => ({ ...d, part: e.target.value }))}
             onBlur={savePart}
             onKeyDown={onEnter}
             className={`${field} w-[70px]`}
@@ -109,7 +112,7 @@ function TitleRow({
           aria-label="English title"
           placeholder="English title"
           value={titleEn}
-          onChange={(e) => setTitleEn(e.target.value)}
+          onChange={(e) => setDraft((d) => ({ ...d, titleEn: e.target.value }))}
           onBlur={saveTitle}
           onKeyDown={onEnter}
           className={`${field} flex-1 min-w-[200px] text-[16px] font-semibold`}
@@ -124,6 +127,81 @@ function TitleRow({
   );
 }
 
+interface ParagraphRowProps {
+  p: Paragraph;
+  index: number;
+  /** Where the row sits in the virtual list, in px. */
+  start: number;
+  on: boolean;
+  reading: boolean;
+  showDrafts: boolean;
+  showRaws: boolean;
+  onSelect: (index: number, shift: boolean) => void;
+  measure: (el: HTMLElement | null) => void;
+}
+
+/** One selectable paragraph: the source line, its draft and the stale marker. */
+const ParagraphRow = memo(function ParagraphRow({
+  p,
+  index,
+  start,
+  on,
+  reading,
+  showDrafts,
+  showRaws,
+  onSelect,
+  measure,
+}: ParagraphRowProps) {
+  return (
+    <div
+      data-index={index}
+      ref={measure}
+      className="absolute left-0 right-0 top-0 pb-[4px]"
+      style={{ transform: `translateY(${start}px)` }}
+    >
+      <button
+        type="button"
+        aria-pressed={on}
+        onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+        onClick={(e) => onSelect(index, e.shiftKey)}
+        className="block w-full text-left px-[14px] py-[10px] rounded-[10px] border"
+        style={{
+          borderColor: on || reading ? "var(--tt-accent)" : "transparent",
+          background: on
+            ? "color-mix(in srgb, var(--tt-accent) 14%, transparent)"
+            : reading
+              ? "color-mix(in srgb, var(--tt-accent) 8%, transparent)"
+              : "transparent",
+        }}
+      >
+        {showRaws && (
+          <span
+            className="block text-[17px] leading-[1.85] text-[var(--tt-text)]"
+            style={{ fontFamily: '"Noto Sans SC", sans-serif' }}
+          >
+            {p.text}
+          </span>
+        )}
+        {!showRaws && !p.draft && (
+          <span className="block text-[14px] leading-[1.6] italic text-[var(--tt-muted)]">
+            (no draft yet)
+          </span>
+        )}
+        {showDrafts && p.draft && (
+          <span className={`block ${showRaws ? "mt-[4px]" : ""} text-[14px] leading-[1.6] text-[var(--tt-muted)]`}>
+            {p.draft}
+          </span>
+        )}
+        {showDrafts && p.draft && p.staleDraft && (
+          <span className="block mt-[2px] text-[12px] text-[var(--tt-ink)]">
+            The source text changed since this draft
+          </span>
+        )}
+      </button>
+    </div>
+  );
+});
+
 export default function ChapterView({
   chapter,
   onChapterChange,
@@ -131,9 +209,9 @@ export default function ChapterView({
   paragraphs,
   selected,
   showDrafts,
-  showRaws = true,
+  showRaws,
   onSelect,
-  sourceLang = "zh",
+  sourceLang,
 }: {
   chapter: Chapter;
   onChapterChange: (c: Chapter) => void;
@@ -141,9 +219,9 @@ export default function ChapterView({
   paragraphs: Paragraph[];
   selected: number[];
   showDrafts: boolean;
-  showRaws?: boolean;
+  showRaws: boolean;
   onSelect: (index: number, shift: boolean) => void;
-  sourceLang?: Lang;
+  sourceLang: Lang;
 }) {
   const narration = useNarration();
   const draftNarration = useDraftNarration();
@@ -248,56 +326,19 @@ export default function ChapterView({
       >
         {virtual.getVirtualItems().map((item) => {
           const p = paragraphs[item.index];
-          const on = chosen.has(item.index);
-          const reading = activeId === p.id;
           return (
-            <div
+            <ParagraphRow
               key={p.id}
-              data-index={item.index}
-              ref={virtual.measureElement}
-              className="absolute left-0 right-0 top-0 pb-[4px]"
-              style={{ transform: `translateY(${item.start}px)` }}
-            >
-              <button
-                type="button"
-                aria-pressed={on}
-                onMouseDown={(e) => e.shiftKey && e.preventDefault()}
-                onClick={(e) => onSelect(item.index, e.shiftKey)}
-                className="block w-full text-left px-[14px] py-[10px] rounded-[10px] border"
-                style={{
-                  borderColor: on || reading ? "var(--tt-accent)" : "transparent",
-                  background: on
-                    ? "color-mix(in srgb, var(--tt-accent) 14%, transparent)"
-                    : reading
-                      ? "color-mix(in srgb, var(--tt-accent) 8%, transparent)"
-                      : "transparent",
-                }}
-              >
-                {showRaws && (
-                  <span
-                    className="block text-[17px] leading-[1.85] text-[var(--tt-text)]"
-                    style={{ fontFamily: '"Noto Sans SC", sans-serif' }}
-                  >
-                    {p.text}
-                  </span>
-                )}
-                {!showRaws && !p.draft && (
-                  <span className="block text-[14px] leading-[1.6] italic text-[var(--tt-muted)]">
-                    (no draft yet)
-                  </span>
-                )}
-                {showDrafts && p.draft && (
-                  <span className={`block ${showRaws ? "mt-[4px]" : ""} text-[14px] leading-[1.6] text-[var(--tt-muted)]`}>
-                    {p.draft}
-                  </span>
-                )}
-                {showDrafts && p.draft && p.staleDraft && (
-                  <span className="block mt-[2px] text-[12px] text-[var(--tt-ink)]">
-                    The source text changed since this draft
-                  </span>
-                )}
-              </button>
-            </div>
+              p={p}
+              index={item.index}
+              start={item.start}
+              on={chosen.has(item.index)}
+              reading={activeId === p.id}
+              showDrafts={showDrafts}
+              showRaws={showRaws}
+              onSelect={onSelect}
+              measure={virtual.measureElement}
+            />
           );
         })}
       </article>

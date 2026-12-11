@@ -16,14 +16,28 @@ export function useTranslation() {
   useEffect(() => {
     let off: (() => void) | null = null;
     let gone = false;
+    // Events arrive one per paragraph; apply a whole frame's worth in one state update.
+    let queue: TranslationEvent[] = [];
+    let frame: number | null = null;
+    const flush = () => {
+      frame = null;
+      const batch = queue;
+      queue = [];
+      if (batch.length === 0) return;
+      setResults((prev) => {
+        const next: Results = { ...prev };
+        for (const e of batch) {
+          next[e.engineId] = {
+            ...next[e.engineId],
+            [e.paragraphId]: e.error ? { error: e.error } : { text: e.text ?? "" },
+          };
+        }
+        return next;
+      });
+    };
     onTranslation((e: TranslationEvent) => {
-      setResults((prev) => ({
-        ...prev,
-        [e.engineId]: {
-          ...prev[e.engineId],
-          [e.paragraphId]: e.error ? { error: e.error } : { text: e.text ?? "" },
-        },
-      }));
+      queue.push(e);
+      if (frame === null) frame = requestAnimationFrame(flush);
     })
       .then((un) => {
         if (gone) un();
@@ -33,6 +47,7 @@ export function useTranslation() {
     return () => {
       gone = true;
       off?.();
+      if (frame !== null) cancelAnimationFrame(frame);
     };
   }, []);
 

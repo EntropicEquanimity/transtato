@@ -29,8 +29,12 @@ use garble::GarbleVerdict;
 
 const READABILITY_JS: &str = include_str!("vendor/Readability.js");
 const EXTRACT_JS: &str = include_str!("extract.js");
+const PRELUDE_JS: &str = include_str!("sites/prelude.js");
 const QIDIAN_JS: &str = include_str!("sites/qidian.js");
 const JJWXC_JS: &str = include_str!("sites/jjwxc.js");
+
+/// Per-site helpers: (host suffix, helper body). A host matches its suffix itself or any subdomain.
+const SITES: &[(&str, &str)] = &[("qidian.com", QIDIAN_JS), ("jjwxc.net", JJWXC_JS)];
 
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(20);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
@@ -63,20 +67,17 @@ fn site_helper(page_url: &str) -> Option<&'static str> {
         .ok()?
         .host_str()?
         .to_ascii_lowercase();
-    if host == "qidian.com" || host.ends_with(".qidian.com") {
-        return Some(QIDIAN_JS);
-    }
-    if host == "jjwxc.net" || host.ends_with(".jjwxc.net") {
-        return Some(JJWXC_JS);
-    }
-    None
+    SITES
+        .iter()
+        .find(|(suffix, _)| host == *suffix || host.ends_with(&format!(".{suffix}")))
+        .map(|(_, js)| *js)
 }
 
 /// The script evaluated in the browser webview for one grab.
 pub fn build_script(page_url: &str) -> String {
     let site = site_helper(page_url).unwrap_or("return null;");
     format!(
-        "(function () {{\n{READABILITY_JS}\n;\nvar __site = (function () {{\n{site}\n}})();\n{EXTRACT_JS}\n}})();"
+        "(function () {{\n{READABILITY_JS}\n;\n{PRELUDE_JS}\n;\nvar __site = (function () {{\n{site}\n}})();\n{EXTRACT_JS}\n}})();"
     )
 }
 
@@ -463,6 +464,15 @@ mod tests {
         assert!(!ok("browser-1", "browser-1", "https://a.test/x", "https://evil.test/x"));
         assert!(!ok("browser-1", "browser-1", "https://a.test/x", "not a url"));
         assert!(!ok("browser-1", "browser-1", "", "https://a.test/x"));
+    }
+
+    #[test]
+    fn script_includes_the_shared_prelude_before_site_helpers() {
+        for url in ["https://www.jjwxc.net/onebook.php?novelid=1&chapterid=1", "https://www.example.test/1"] {
+            let s = build_script(url);
+            let p = s.find(PRELUDE_JS).expect("prelude in script");
+            assert!(p < s.find("var __site").unwrap());
+        }
     }
 
     #[test]

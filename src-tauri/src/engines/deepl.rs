@@ -18,10 +18,6 @@ fn base(cfg: &EngineConfig, key: &str) -> String {
     cfg.base_url.clone().unwrap_or_else(|| host_for_key(key).to_string())
 }
 
-fn key(cfg: &EngineConfig) -> Result<&str, EngineError> {
-    cfg.key.as_deref().filter(|k| !k.trim().is_empty()).ok_or(EngineError::BadKey)
-}
-
 #[async_trait]
 impl Engine for DeepL {
     fn id(&self) -> &'static str {
@@ -29,6 +25,12 @@ impl Engine for DeepL {
     }
     fn display_name(&self) -> &'static str {
         "DeepL"
+    }
+    fn color(&self) -> &'static str {
+        "#6EA8FE"
+    }
+    fn free_note(&self) -> &'static str {
+        "Free for the first 500,000 characters each month."
     }
     fn needs_key(&self) -> bool {
         true
@@ -38,7 +40,7 @@ impl Engine for DeepL {
     }
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
-        let key = key(cfg)?;
+        let key = cfg.require_key()?;
         let body = json!({
             "text": req.paragraphs,
             "source_lang": req.source.deepl_code(),
@@ -46,28 +48,28 @@ impl Engine for DeepL {
         });
         let rb = http::client()
             .post(http::join(&base(cfg, key), "v2/translate"))
-            .header("Authorization", format!("DeepL-Auth-Key {}", key.trim()))
+            .header("Authorization", format!("DeepL-Auth-Key {key}"))
             .json(&body);
         let v = http::send_json(rb).await?;
         let arr = v
             .get("translations")
             .and_then(|t| t.as_array())
-            .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))?;
+            .ok_or_else(http::bad_shape)?;
         arr.iter()
             .map(|t| {
                 t.get("text")
                     .and_then(|x| x.as_str())
                     .map(str::to_string)
-                    .ok_or_else(|| EngineError::BadResponse("unexpected reply shape".into()))
+                    .ok_or_else(http::bad_shape)
             })
             .collect()
     }
 
     async fn test(&self, cfg: &EngineConfig) -> Result<(), EngineError> {
-        let key = key(cfg)?;
+        let key = cfg.require_key()?;
         let rb = http::client()
             .get(http::join(&base(cfg, key), "v2/usage"))
-            .header("Authorization", format!("DeepL-Auth-Key {}", key.trim()));
+            .header("Authorization", format!("DeepL-Auth-Key {key}"));
         http::send_text(rb).await.map(|_| ())
     }
 }

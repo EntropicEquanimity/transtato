@@ -1,13 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
+import Modal, { Field, ModalActions } from "@/components/Modal";
 import { listNovels, type Lang, type NewNovel, type NovelSummary } from "@/lib/ipc";
+import { SOURCE_LANG_OPTIONS } from "@/lib/langs";
+import { buttonClass, dimWhenDisabled, hintClass, inputClass, primaryButtonClass } from "@/lib/ui";
 import { bookPrefixFromUrl, guessLang, novelTitleFromPage, siteFromUrl } from "./pageInfo";
-
-const langs: { value: Lang; label: string }[] = [
-  { value: "zh", label: "Chinese (Simplified)" },
-  { value: "zhHant", label: "Chinese (Traditional)" },
-  { value: "ja", label: "Japanese" },
-  { value: "ko", label: "Korean" },
-];
 
 export type AssignChoice =
   | { kind: "new"; novel: NewNovel }
@@ -85,113 +81,92 @@ export default function AssignNovelDialog({
     }
   }
 
-  const input =
-    "w-full px-[12px] py-[9px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]";
   const tab = (active: boolean) =>
     `flex-1 py-[7px] rounded-[8px] text-[13px] ${
       active ? "bg-[var(--tt-sel)] text-[var(--tt-text)] font-medium" : "text-[var(--tt-muted)]"
     }`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="assign-novel-h"
-        onSubmit={submit}
-        onKeyDown={(e) => e.key === "Escape" && onCancel()}
-        className="w-[460px] max-w-[92vw] flex flex-col gap-[14px] p-[22px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] text-[var(--tt-text)]"
-      >
-        <h2 id="assign-novel-h" className="text-[18px] font-semibold">
-          Which novel is this chapter from?
-        </h2>
-        <p className="text-[13px] text-[var(--tt-muted)] -mt-[6px]">
-          Transtato will remember this book, so the next chapters go straight in.
+    <Modal as="form" onSubmit={submit} labelledBy="assign-novel-h" onCancel={onCancel} width="w-[460px] max-w-[92vw] gap-[14px]">
+      <h2 id="assign-novel-h" className="text-[18px] font-semibold">
+        Which novel is this chapter from?
+      </h2>
+      <p className="text-[13px] text-[var(--tt-muted)] -mt-[6px]">
+        Transtato will remember this book, so the next chapters go straight in.
+      </p>
+
+      <div role="tablist" className="flex gap-[4px] p-[3px] rounded-[10px] border border-[var(--tt-border)]">
+        <button type="button" role="tab" aria-selected={mode === "new"} className={tab(mode === "new")} onClick={() => setMode("new")}>
+          New novel
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "existing"}
+          disabled={novels.length === 0}
+          className={tab(mode === "existing")}
+          onClick={() => setMode("existing")}
+        >
+          One I already have
+        </button>
+      </div>
+
+      {mode === "new" ? (
+        <>
+          <Field label="Title (original)" className="flex flex-col gap-[6px] text-[13px]">
+            <input className={inputClass} value={titleSrc} onChange={(e) => setTitleSrc(e.target.value)} autoFocus />
+          </Field>
+          <Field label="Title (English, optional)" className="flex flex-col gap-[6px] text-[13px]">
+            <input className={inputClass} value={titleEn} onChange={(e) => setTitleEn(e.target.value)} />
+          </Field>
+          <div className="flex gap-[10px]">
+            <Field label="Language" className="flex-1 flex flex-col gap-[6px] text-[13px]">
+              <select className={inputClass} value={sourceLang} onChange={(e) => setSourceLang(e.target.value as Lang)}>
+                {SOURCE_LANG_OPTIONS.map((l) => (
+                  <option key={l.value} value={l.value}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Site" className="flex-1 flex flex-col gap-[6px] text-[13px]">
+              <input className={inputClass} value={site} onChange={(e) => setSite(e.target.value)} />
+            </Field>
+          </div>
+        </>
+      ) : (
+        <Field label="Novel" className="flex flex-col gap-[6px] text-[13px]">
+          <select className={inputClass} value={pick ?? ""} onChange={(e) => setPick(Number(e.target.value))}>
+            {novels.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.titleEn ? `${n.titleEn} (${n.titleSrc})` : n.titleSrc}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+
+      <Field label="Book address" className="flex flex-col gap-[6px] text-[13px]">
+        <input className={inputClass} value={prefix} onChange={(e) => setPrefix(e.target.value)} spellCheck={false} />
+        <span className={hintClass}>
+          Every chapter of this book starts with this address.
+        </span>
+      </Field>
+
+      {error && (
+        <p role="alert" className="text-[13px] text-[#F0A27A]">
+          {error}
         </p>
+      )}
 
-        <div role="tablist" className="flex gap-[4px] p-[3px] rounded-[10px] border border-[var(--tt-border)]">
-          <button type="button" role="tab" aria-selected={mode === "new"} className={tab(mode === "new")} onClick={() => setMode("new")}>
-            New novel
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "existing"}
-            disabled={novels.length === 0}
-            className={tab(mode === "existing")}
-            onClick={() => setMode("existing")}
-          >
-            One I already have
-          </button>
-        </div>
-
-        {mode === "new" ? (
-          <>
-            <label className="flex flex-col gap-[6px] text-[13px]">
-              Title (original)
-              <input className={input} value={titleSrc} onChange={(e) => setTitleSrc(e.target.value)} autoFocus />
-            </label>
-            <label className="flex flex-col gap-[6px] text-[13px]">
-              Title (English, optional)
-              <input className={input} value={titleEn} onChange={(e) => setTitleEn(e.target.value)} />
-            </label>
-            <div className="flex gap-[10px]">
-              <label className="flex-1 flex flex-col gap-[6px] text-[13px]">
-                Language
-                <select className={input} value={sourceLang} onChange={(e) => setSourceLang(e.target.value as Lang)}>
-                  {langs.map((l) => (
-                    <option key={l.value} value={l.value}>
-                      {l.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex-1 flex flex-col gap-[6px] text-[13px]">
-                Site
-                <input className={input} value={site} onChange={(e) => setSite(e.target.value)} />
-              </label>
-            </div>
-          </>
-        ) : (
-          <label className="flex flex-col gap-[6px] text-[13px]">
-            Novel
-            <select className={input} value={pick ?? ""} onChange={(e) => setPick(Number(e.target.value))}>
-              {novels.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.titleEn ? `${n.titleEn} (${n.titleSrc})` : n.titleSrc}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        <label className="flex flex-col gap-[6px] text-[13px]">
-          Book address
-          <input className={input} value={prefix} onChange={(e) => setPrefix(e.target.value)} spellCheck={false} />
-          <span className="text-[12px] text-[var(--tt-muted)]">
-            Every chapter of this book starts with this address.
-          </span>
-        </label>
-
-        {error && (
-          <p role="alert" className="text-[13px] text-[#F0A27A]">
-            {error}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-[8px]">
-          <button type="button" onClick={onCancel} className="px-[14px] py-[9px] rounded-[9px] border border-[var(--tt-border)]">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-[14px] py-[9px] rounded-[9px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold disabled:opacity-50"
-          >
-            Save chapter
-          </button>
-        </div>
-      </form>
-    </div>
+      <ModalActions
+        onCancel={onCancel}
+        className="flex justify-end gap-[8px]"
+        cancelClass={`${buttonClass.replace("px-[16px]", "px-[14px]")}`}
+        primaryClass={`${primaryButtonClass.replace("px-[16px]", "px-[14px]")} ${dimWhenDisabled}`}
+        primaryLabel="Save chapter"
+        primaryDisabled={busy}
+      />
+    </Modal>
   );
 }

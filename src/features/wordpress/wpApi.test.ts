@@ -2,7 +2,8 @@ import { fillNotice, onWpFillResult } from "./wpApi";
 
 const listen = vi.fn();
 vi.mock("@tauri-apps/api/event", () => ({ listen: (...a: unknown[]) => listen(...a) }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 
 describe("wpApi", () => {
   it("onWpFillResult listens to wp-fill-result and passes the payload", async () => {

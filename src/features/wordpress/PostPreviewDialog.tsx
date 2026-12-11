@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import Modal, { Field, ModalActions } from "@/components/Modal";
 import { getSetting, setSetting, showView, tabNew } from "@/lib/ipc";
+import { buttonClass, dimWhenDisabled, hintClass, inputClass, primaryButtonClass } from "@/lib/ui";
 import { isPostMode, POST_MODE_KEY, type PostMode, type PostPlan } from "./post";
 import { fillNotice, onWpFillResult, wpCreatePost, type FillNotice, type FillResult } from "./wpApi";
 
@@ -9,9 +11,6 @@ const MODES: { value: PostMode; label: string; hint: string }[] = [
   { value: "draft", label: "Save a draft quietly", hint: "Saves it as a draft on WordPress. No tab opens." },
   { value: "draftOpen", label: "Save a draft and open it", hint: "Saves it as a draft, then opens it in a tab." },
 ];
-
-const input =
-  "w-full px-[12px] py-[9px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-text)]";
 
 export default function PostPreviewDialog({
   plan,
@@ -122,140 +121,121 @@ export default function PostPreviewDialog({
 
   const label = "flex flex-col gap-[4px] text-[13px]";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="post-preview-h"
-        onKeyDown={(e) => e.key === "Escape" && onCancel()}
-        className="w-[560px] max-w-[94vw] max-h-[92vh] overflow-y-auto flex flex-col gap-[12px] p-[22px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] text-[var(--tt-text)]"
-      >
-        <h2 id="post-preview-h" className="text-[18px] font-semibold">
-          Create new post
-        </h2>
-        <label className={label}>
-          Title
-          <input className={input} value={title} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        <label className={label}>
-          Slug
-          <input className={input} value={slug} onChange={(e) => setSlug(e.target.value)} />
-        </label>
-        <label className={label}>
-          Category
-          <input className={input} value={category} onChange={(e) => setCategory(e.target.value)} />
-        </label>
-        <label className={label}>
-          Tags
-          <input className={input} value={tags} onChange={(e) => setTags(e.target.value)} />
-          <span className="text-[12px] text-[var(--tt-muted)]">Separate tags with commas.</span>
-        </label>
-        <div className="grid grid-cols-3 gap-[10px]">
-          <label className={label}>
-            Chapter type
-            <input className={input} value={chapterType} onChange={(e) => setChapterType(e.target.value)} />
-          </label>
-          <label className={label}>
-            Chapter number
-            <input className={input} value={number} onChange={(e) => setNumber(e.target.value)} />
-          </label>
-          <label className={label}>
-            Chapter part
-            <input className={input} value={part} onChange={(e) => setPart(e.target.value)} />
-          </label>
-        </div>
-        {plan.notes.length > 0 && (
-          <ul className="list-disc pl-[18px] text-[13px] text-[var(--tt-muted)]">
-            {plan.notes.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        )}
-        <div className={label}>
-          Content preview
-          <pre
-            aria-label="Content preview"
-            className="whitespace-pre-wrap text-[13px] p-[10px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-muted)]"
-          >
-            {plan.content.slice(0, 300)}
-            {plan.content.length > 300 ? "…" : ""}
-          </pre>
-        </div>
-        <fieldset className="flex flex-col gap-[6px] text-[13px]">
-          <legend className="mb-[4px]">When I create the post</legend>
-          {MODES.map((m) => (
-            <label key={m.value} className="flex items-start gap-[8px] cursor-pointer">
-              <input
-                type="radio"
-                name="wp-post-mode"
-                value={m.value}
-                checked={mode === m.value}
-                disabled={busy}
-                onChange={() => chooseMode(m.value)}
-                aria-describedby={`wp-post-mode-${m.value}`}
-                className="mt-[3px]"
-              />
-              <span className="flex flex-col">
-                <span>{m.label}</span>
-                <span id={`wp-post-mode-${m.value}`} className="text-[12px] text-[var(--tt-muted)]">
-                  {m.hint}
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {saving && (
-          <p role="status" className="text-[13px] text-[var(--tt-muted)]">
-            Saving the draft to WordPress…
-          </p>
-        )}
-        {notice && (
-          <div
-            role={notice.ok ? "status" : "alert"}
-            aria-label={notice.heading}
-            className="flex flex-col gap-[6px] p-[10px] rounded-[9px] border border-[var(--tt-border)] text-[13px]"
-          >
-            <strong>{notice.heading}</strong>
-            <span className="text-[var(--tt-muted)]">{notice.detail}</span>
-            {(notice.action || notice.goToBrowse) && (
-              <div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    notice.action ? openInTab(notice.action.url) : goToBrowse().catch(() => {})
-                  }
-                  className="px-[12px] py-[6px] rounded-[9px] border border-[var(--tt-border)]"
-                >
-                  {notice.action ? notice.action.label : "Go to the draft"}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-        {error && (
-          <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-[10px]">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={saving}
-            className="px-[16px] py-[9px] rounded-[9px] border border-[var(--tt-border)] disabled:opacity-50"
-          >
-            {notice ? "Close" : "Cancel"}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={create}
-            className="px-[16px] py-[9px] rounded-[9px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold disabled:opacity-50"
-          >
-            Create post
-          </button>
-        </div>
+    <Modal
+    labelledBy="post-preview-h"
+    onCancel={onCancel}
+    width="w-[560px] max-w-[94vw] max-h-[92vh] overflow-y-auto gap-[12px]"
+  >
+      <h2 id="post-preview-h" className="text-[18px] font-semibold">
+        Create new post
+      </h2>
+      <Field label="Title" className={label}>
+        <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </Field>
+      <Field label="Slug" className={label}>
+        <input className={inputClass} value={slug} onChange={(e) => setSlug(e.target.value)} />
+      </Field>
+      <Field label="Category" className={label}>
+        <input className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)} />
+      </Field>
+      <Field label="Tags" className={label}>
+        <input className={inputClass} value={tags} onChange={(e) => setTags(e.target.value)} />
+        <span className={hintClass}>Separate tags with commas.</span>
+      </Field>
+      <div className="grid grid-cols-3 gap-[10px]">
+        <Field label="Chapter type" className={label}>
+          <input className={inputClass} value={chapterType} onChange={(e) => setChapterType(e.target.value)} />
+        </Field>
+        <Field label="Chapter number" className={label}>
+          <input className={inputClass} value={number} onChange={(e) => setNumber(e.target.value)} />
+        </Field>
+        <Field label="Chapter part" className={label}>
+          <input className={inputClass} value={part} onChange={(e) => setPart(e.target.value)} />
+        </Field>
       </div>
-    </div>
+      {plan.notes.length > 0 && (
+        <ul className="list-disc pl-[18px] text-[13px] text-[var(--tt-muted)]">
+          {plan.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+      <div className={label}>
+        Content preview
+        <pre
+          aria-label="Content preview"
+          className="whitespace-pre-wrap text-[13px] p-[10px] rounded-[9px] border border-[var(--tt-border)] bg-[var(--tt-nav)] text-[var(--tt-muted)]"
+        >
+          {plan.content.slice(0, 300)}
+          {plan.content.length > 300 ? "…" : ""}
+        </pre>
+      </div>
+      <fieldset className="flex flex-col gap-[6px] text-[13px]">
+        <legend className="mb-[4px]">When I create the post</legend>
+        {MODES.map((m) => (
+          <label key={m.value} className="flex items-start gap-[8px] cursor-pointer">
+            <input
+              type="radio"
+              name="wp-post-mode"
+              value={m.value}
+              checked={mode === m.value}
+              disabled={busy}
+              onChange={() => chooseMode(m.value)}
+              aria-describedby={`wp-post-mode-${m.value}`}
+              className="mt-[3px]"
+            />
+            <span className="flex flex-col">
+              <span>{m.label}</span>
+              <span id={`wp-post-mode-${m.value}`} className="text-[12px] text-[var(--tt-muted)]">
+                {m.hint}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {saving && (
+        <p role="status" className="text-[13px] text-[var(--tt-muted)]">
+          Saving the draft to WordPress…
+        </p>
+      )}
+      {notice && (
+        <div
+          role={notice.ok ? "status" : "alert"}
+          aria-label={notice.heading}
+          className="flex flex-col gap-[6px] p-[10px] rounded-[9px] border border-[var(--tt-border)] text-[13px]"
+        >
+          <strong>{notice.heading}</strong>
+          <span className="text-[var(--tt-muted)]">{notice.detail}</span>
+          {(notice.action || notice.goToBrowse) && (
+            <div>
+              <button
+                type="button"
+                onClick={() =>
+                  notice.action ? openInTab(notice.action.url) : goToBrowse().catch(() => {})
+                }
+                className="px-[12px] py-[6px] rounded-[9px] border border-[var(--tt-border)]"
+              >
+                {notice.action ? notice.action.label : "Go to the draft"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-[13px] text-[var(--tt-muted)]">
+          {error}
+        </p>
+      )}
+      <ModalActions
+        onCancel={onCancel}
+        cancelLabel={notice ? "Close" : "Cancel"}
+        cancelDisabled={saving}
+        cancelClass={`${buttonClass} ${dimWhenDisabled}`}
+        primaryLabel="Create post"
+        onPrimary={create}
+        primaryDisabled={busy}
+        primaryClass={`${primaryButtonClass} ${dimWhenDisabled}`}
+      />
+    </Modal>
   );
 }
