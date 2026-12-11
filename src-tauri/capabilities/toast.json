@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "toast",
+  "description": "The Browse pop-up's own webview (the app's frontend with ?view=toast): reads its pop-up, reports its size and button presses, and listens for updates",
+  "webviews": ["toast"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-toast-current",
+    "allow-toast-resize",
+    "allow-toast-action"
+  ]
+}

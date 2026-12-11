@@ -6,6 +6,7 @@ mod capabilities_test;
 pub mod popup;
 pub mod shortcuts;
 pub mod tabs;
+pub mod toast;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -58,8 +59,6 @@ pub fn normalize_url(input: &str) -> AppResult<url::Url> {
 pub(crate) struct Bounds {
     pub top: f64,
     pub left: f64,
-    /// Space left free under the page (for a pop-up the page view would otherwise cover).
-    pub bottom: f64,
 }
 
 pub struct BrowserState {
@@ -81,7 +80,6 @@ impl Default for BrowserState {
             bounds: Mutex::new(Bounds {
                 top: 52.0,
                 left: 220.0,
-                bottom: 0.0,
             }),
             loads: watch::channel(0).0,
         }
@@ -98,7 +96,8 @@ pub(crate) fn bounds(app: &AppHandle) -> Bounds {
     *app.state::<BrowserState>().bounds.lock().unwrap()
 }
 
-/// Position and size every tab's webview below the toolbar, filling the rest of the window.
+/// Position and size every tab's webview below the toolbar, filling the rest of the window,
+/// and keep the pop-up (see `toast`) in the browser area's bottom-right corner.
 pub fn layout_browser(app: &AppHandle) {
     let Some(win) = app.get_window("main") else {
         return;
@@ -116,9 +115,10 @@ pub fn layout_browser(app: &AppHandle) {
         let _ = view.set_position(LogicalPosition::new(b.left, b.top));
         let _ = view.set_size(LogicalSize::new(
             (w - b.left).max(1.0),
-            (h - b.top - b.bottom).max(1.0),
+            (h - b.top).max(1.0),
         ));
     }
+    toast::layout(app);
 }
 
 /// Async on purpose: a sync command runs on the main thread, and creating the webview
@@ -154,15 +154,14 @@ pub fn browser_current(app: AppHandle) -> Option<CurrentPage> {
 }
 
 /// The UI reports where the browser should start: below the real toolbar height (`top`)
-/// and right of the sidebar (`left`), in CSS pixels. `bottom` leaves that much room under
-/// the page (0 when left out).
+/// and right of the sidebar (`left`), in CSS pixels. The page always fills the rest of the
+/// window: pop-ups sit over it in their own webview (see `toast`).
 #[tauri::command]
 pub fn set_browser_top(
     app: AppHandle,
     state: tauri::State<'_, BrowserState>,
     top: f64,
     left: Option<f64>,
-    bottom: Option<f64>,
 ) -> Result<(), AppError> {
     if !top.is_finite() || top < 0.0 {
         return Err(AppError::Invalid("Bad toolbar height".into()));
@@ -173,7 +172,6 @@ pub fn set_browser_top(
         if let Some(l) = left.filter(|l| l.is_finite() && *l >= 0.0) {
             b.left = l;
         }
-        b.bottom = bottom.filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
     }
     layout_browser(&app);
     Ok(())

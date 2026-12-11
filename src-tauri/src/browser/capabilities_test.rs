@@ -34,6 +34,46 @@ fn browser_capability_glob_matches_tab_labels_only() {
     assert!(crate::browser::tabs::is_tab_label("browser-1"));
 }
 
+/// The pop-up webview is app content (no `remote`), gets only the commands it uses, and its
+/// label is neither a tab's nor covered by the browser capability.
+#[test]
+fn toast_capability_is_narrow() {
+    let c = load("toast.json");
+    assert_eq!(c["webviews"], serde_json::json!([crate::browser::toast::TOAST_LABEL]));
+    assert!(c.get("remote").is_none());
+    assert!(c.get("windows").is_none());
+    assert_eq!(
+        c["permissions"],
+        serde_json::json!([
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "allow-toast-current",
+            "allow-toast-resize",
+            "allow-toast-action"
+        ])
+    );
+    let browser = load("browser.json");
+    let pat = glob::Pattern::new(browser["webviews"][0].as_str().unwrap()).unwrap();
+    assert!(!pat.matches(crate::browser::toast::TOAST_LABEL));
+    assert!(!crate::browser::tabs::is_tab_label(crate::browser::toast::TOAST_LABEL));
+    assert_eq!(load("main.json")["webviews"], serde_json::json!(["main"]));
+}
+
+#[test]
+fn main_ui_cannot_call_toast_webview_commands() {
+    let set = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("permissions")
+            .join("main-ui.toml"),
+    )
+    .unwrap();
+    assert!(set.contains("\"allow-toast-show\""));
+    assert!(set.contains("\"allow-toast-hide\""));
+    assert!(!set.contains("allow-toast-current"));
+    assert!(!set.contains("allow-toast-resize"));
+    assert!(!set.contains("allow-toast-action"));
+}
+
 #[test]
 fn no_capability_uses_windows_key() {
     let mut seen = 0;
@@ -55,7 +95,7 @@ fn no_capability_uses_windows_key() {
         );
         seen += 1;
     }
-    assert!(seen >= 2);
+    assert!(seen >= 3);
     assert_eq!(load("main.json")["webviews"], serde_json::json!(["main"]));
 }
 
@@ -107,6 +147,16 @@ fn webview_creating_commands_are_async() {
         assert!(
             tabs.contains(&format!("pub async fn {name}(")),
             "{name} must be an async command"
+        );
+    }
+    let toast = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/browser/toast.rs"),
+    )
+    .unwrap();
+    for name in ["toast_show", "toast_hide"] {
+        assert!(
+            toast.contains(&format!("pub async fn {name}(")),
+            "{name} may create the pop-up webview, so it must be an async command"
         );
     }
     let wp = std::fs::read_to_string(

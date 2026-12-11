@@ -352,9 +352,42 @@ export function browserNav(action: "back" | "forward" | "reload"): Promise<void>
 export function browserCurrent(): Promise<BrowserPage | null> {
   return invoke("browser_current");
 }
-/** Where the browser starts: below the toolbar (`top`), right of the sidebar (`left`), with `bottom` px left free under it. */
-export function setBrowserTop(top: number, left: number, bottom?: number): Promise<void> {
-  return invoke("set_browser_top", { top, left, bottom });
+/** Where the browser starts: below the toolbar (`top`) and right of the sidebar (`left`). */
+export function setBrowserTop(top: number, left: number): Promise<void> {
+  return invoke("set_browser_top", { top, left });
+}
+
+// ---- Browse pop-up (its own small webview over the page; see src-tauri/src/browser/toast.rs) ----
+
+/** What the pop-up webview renders: the pop-up itself (a GrabToast `ToastState`) and the theme. */
+export interface ToastPayload<T = unknown> {
+  toast: T;
+  theme: string;
+}
+/** A button pressed in the pop-up webview, passed back to the Browse page. */
+export type ToastAction = { kind: "close" } | { kind: "translate"; chapterId: number };
+
+/** Main UI: show or replace the pop-up over the page. */
+export function toastShow(payload: ToastPayload): Promise<void> {
+  if (!isTauri()) return Promise.resolve();
+  return invoke("toast_show", { payload });
+}
+/** Main UI: hide the pop-up. */
+export function toastHide(): Promise<void> {
+  if (!isTauri()) return Promise.resolve();
+  return invoke("toast_hide");
+}
+/** Pop-up webview: the pop-up to show now. */
+export function toastCurrent<T = unknown>(): Promise<ToastPayload<T> | null> {
+  return invoke("toast_current");
+}
+/** Pop-up webview: its card's size in CSS px. */
+export function toastResize(width: number, height: number): Promise<void> {
+  return invoke("toast_resize", { width, height });
+}
+/** Pop-up webview: a button was pressed. */
+export function toastAction(action: ToastAction): Promise<void> {
+  return invoke("toast_action", { action });
 }
 export interface TabInfo {
   id: number;
@@ -416,6 +449,11 @@ export const onViewChanged = (cb: (view: "browse" | "app") => void) =>
   on<"browse" | "app">("view-changed", cb);
 export const onBatchProgress = (cb: (p: BatchProgress) => void) =>
   on<BatchProgress>("batch-progress", cb);
+/** Pop-up webview: the pop-up changed (null when hidden). */
+export const onToastState = <T = unknown>(cb: (p: ToastPayload<T> | null) => void) =>
+  on<ToastPayload<T> | null>("toast-state", cb);
+/** Main UI: a button was pressed in the pop-up webview. */
+export const onToastAction = (cb: (a: ToastAction) => void) => on<ToastAction>("toast-action", cb);
 
 // ---- Bookmarks ----
 export interface Bookmark {

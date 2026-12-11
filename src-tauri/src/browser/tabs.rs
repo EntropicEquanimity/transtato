@@ -256,7 +256,7 @@ fn create_webview(app: &AppHandle, id: i64, url: url::Url) -> AppResult<()> {
         .add_child(
             builder,
             LogicalPosition::new(b.left, b.top),
-            LogicalSize::new((w - b.left).max(1.0), (h - b.top - b.bottom).max(1.0)),
+            LogicalSize::new((w - b.left).max(1.0), (h - b.top).max(1.0)),
         )
         .map_err(|e| AppError::Invalid(e.to_string()))?;
 
@@ -271,6 +271,8 @@ fn create_webview(app: &AppHandle, id: i64, url: url::Url) -> AppResult<()> {
         }
     }
     let _ = view;
+    // A webview created later draws on top: put the pop-up back above this one.
+    super::toast::raise(app);
     emit_tabs(app);
     Ok(())
 }
@@ -315,19 +317,25 @@ fn announce_active(app: &AppHandle) {
     }
 }
 
-/// Tells the tabs whether Browse is showing, and shows or hides the active webview.
+/// Whether the Browse page is showing.
+pub fn is_browsing(app: &AppHandle) -> bool {
+    with_inner(app, |i| i.browsing)
+}
+
+/// Tells the tabs whether Browse is showing, and shows or hides the active webview and
+/// the pop-up over it.
 pub fn set_browsing(app: &AppHandle, browsing: bool) -> AppResult<()> {
     with_inner(app, |i| i.browsing = browsing);
     if browsing {
-        show_active(app)
+        show_active(app)?;
     } else {
         for id in all_tab_ids(app) {
             if let Some(v) = app.get_webview(&tab_label(id)) {
                 let _ = v.hide();
             }
         }
-        Ok(())
     }
+    super::toast::sync(app)
 }
 
 fn parse_start(url: Option<String>) -> AppResult<url::Url> {

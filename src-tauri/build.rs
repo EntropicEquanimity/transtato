@@ -1,8 +1,10 @@
 use std::fs;
 
 /// Commands that only the browser webview may call (capabilities/browser.json).
-/// The main UI gets every other command registered in `src/lib.rs`.
+/// The main UI gets every other command registered in `src/lib.rs`, except `TOAST_ONLY`.
 const BROWSER_ONLY: &[&str] = &["grab_result", "wp_fill_result"];
+/// Commands that only the pop-up webview may call (capabilities/toast.json).
+const TOAST_ONLY: &[&str] = &["toast_current", "toast_resize", "toast_action"];
 
 /// Command names listed in the `generate_handler![...]` block of `src/lib.rs`.
 fn handler_commands(src: &str) -> Vec<String> {
@@ -30,7 +32,7 @@ fn main() {
     // the main UI only reaches commands listed in the generated "main-ui" set.
     let main_perms: Vec<String> = commands
         .iter()
-        .filter(|c| !BROWSER_ONLY.contains(&c.as_str()))
+        .filter(|c| !BROWSER_ONLY.contains(&c.as_str()) && !TOAST_ONLY.contains(&c.as_str()))
         .map(|c| format!("  \"allow-{}\",", c.replace('_', "-")))
         .collect();
     let toml = format!(

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type { BatchProgress, BatchStopReason } from "@/lib/ipc";
 
 export type ToastState =
@@ -38,13 +37,18 @@ function Badge({ ok }: { ok: boolean }) {
 export default function GrabToast({
   toast,
   onClose,
+  onTranslate,
   autoHideMs = 5000,
+  embedded = false,
 }: {
   toast: ToastState;
   onClose: () => void;
+  /** "Translate now" on a grabbed chapter. */
+  onTranslate: (chapterId: number) => void;
   autoHideMs?: number;
+  /** Drawn in its own webview sized to the card: no shadow or slide, which would be clipped. */
+  embedded?: boolean;
 }) {
-  const navigate = useNavigate();
   const [hovered, setHovered] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -104,7 +108,9 @@ export default function GrabToast({
       role="status"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="animate-in slide-in-from-bottom-4 fade-in duration-200 w-[360px] max-w-full box-border p-[14px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] shadow-lg flex flex-col gap-[10px]"
+      className={`animate-in fade-in duration-200 w-[360px] max-w-full box-border p-[14px] rounded-[14px] bg-[var(--tt-panel)] border border-[var(--tt-border)] flex flex-col gap-[10px] ${
+        embedded ? "" : "slide-in-from-bottom-4 shadow-lg"
+      }`}
     >
       <div className="flex items-center gap-[8px]">
         <Badge ok={ok} />
@@ -123,7 +129,7 @@ export default function GrabToast({
         {translateId !== null && (
           <button
             type="button"
-            onClick={() => navigate(`/translate/${translateId}`)}
+            onClick={() => translateId !== null && onTranslate(translateId)}
             className="flex-1 p-[9px] rounded-[8px] bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold"
           >
             Translate now

@@ -1,22 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import GrabToast, { type ToastState } from "./GrabToast";
 
-function Where() {
-  return <div data-testid="where">{useLocation().pathname}</div>;
-}
+const onTranslate = vi.fn();
 
 function setup(toast: ToastState) {
   const onClose = vi.fn();
-  render(
-    <MemoryRouter initialEntries={["/browse"]}>
-      <Routes>
-        <Route path="/browse" element={<GrabToast toast={toast} onClose={onClose} />} />
-        <Route path="/translate/:id" element={<Where />} />
-      </Routes>
-    </MemoryRouter>
-  );
+  onTranslate.mockClear();
+  render(<GrabToast toast={toast} onClose={onClose} onTranslate={onTranslate} />);
   return onClose;
 }
 
@@ -57,10 +48,10 @@ describe("GrabToast", () => {
     expect(screen.getByText("4 paragraphs · no garbled text · added to 问道无声")).toBeInTheDocument();
   });
 
-  it("Translate now opens the chapter", async () => {
+  it("Translate now asks to open the chapter", async () => {
     setup(saved);
     await userEvent.click(screen.getByRole("button", { name: "Translate now" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/translate/77");
+    expect(onTranslate).toHaveBeenCalledWith(77);
   });
 
   it("Keep browsing dismisses", async () => {

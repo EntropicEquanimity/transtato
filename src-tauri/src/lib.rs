@@ -34,6 +34,7 @@ pub fn run() {
             }
             app.manage(browser::BrowserState::default());
             app.manage(browser::tabs::TabsState::default());
+            app.manage(browser::toast::ToastState::default());
             app.manage(grab::GrabState::default());
             app.manage(wordpress::WpState::default());
             // After a Go back, swap in the pre-update backup before the database is opened.
@@ -73,6 +74,11 @@ pub fn run() {
             browser::tabs::tab_activate,
             browser::tabs::tab_move,
             browser::tabs::tab_reopen_closed,
+            browser::toast::toast_show,
+            browser::toast::toast_hide,
+            browser::toast::toast_current,
+            browser::toast::toast_resize,
+            browser::toast::toast_action,
             grab::grab,
             grab::grab_result,
             grab::grab_next,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   browserCurrent,
   createNovel,
@@ -9,11 +10,14 @@ import {
   onBrowserTitle,
   onBrowserUrl,
   onTabsChanged,
+  onToastAction,
   saveGrab,
   setBrowserTop,
   showView,
   stopGrab,
   tabList,
+  toastHide,
+  toastShow,
   type BatchProgress,
   type Bookmark,
   type GrabDone,
@@ -25,7 +29,7 @@ import { findByUrl, togglePage } from "./bookmarkOps";
 import BrowserToolbar from "./BrowserToolbar";
 import TabStrip from "./TabStrip";
 import { fillNotice, onWpFillResult } from "@/features/wordpress/wpApi";
-import GrabToast, { type ToastState } from "./GrabToast";
+import type { ToastState } from "./GrabToast";
 
 const errorText = (e: unknown, fallback: string) =>
   (e as { message?: string })?.message ?? (typeof e === "string" ? e : fallback);
@@ -34,6 +38,8 @@ const errorText = (e: unknown, fallback: string) =>
  * The Browse page. The web page itself is a separate native view that Rust places
  * below `chrome` (toolbar and notices); everything this page draws must stay inside
  * `chrome`, because the native view covers the rest. Dialogs hide the native view.
+ * The pop-up (`toast`) is drawn over the page in its own small native view (ToastView);
+ * this page owns its state, and button presses come back as `toast-action` events.
  */
 export default function BrowsePage() {
   const [url, setUrl] = useState("");
@@ -45,9 +51,12 @@ export default function BrowsePage() {
   const [tabs, setTabs] = useState<TabInfo[]>([]);
   const [marks, setMarks] = useState<Bookmark[]>([]);
   const chrome = useRef<HTMLDivElement>(null);
-  const toastBox = useRef<HTMLDivElement>(null);
-  // Room the page view must leave under it so the pop-up isn't covered by the native view.
-  const [toastRoom, setToastRoom] = useState(0);
+  const navigate = useNavigate();
+  // Pop-up commands run one after another, so a hide can't overtake the show after it.
+  const toastQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const sendToast = useCallback((f: () => Promise<void>) => {
+    toastQueue.current = toastQueue.current.then(f).catch(() => {});
+  }, []);
 
   const reloadMarks = useCallback(() => {
     listBookmarks().then(setMarks).catch(() => {});
@@ -80,11 +89,17 @@ export default function BrowsePage() {
         if (p.finished) setToast({ kind: "batch", progress: p });
       }),
       onWpFillResult((r) => setToast({ kind: "wp", ...fillNotice(r) })),
+      onToastAction((a) => {
+        if (a.kind === "translate") navigate(`/translate/${a.chapterId}`);
+        else setToast(null);
+      }),
     ];
     return () => {
       unlisten.forEach((u) => u.then((f) => f()).catch(() => {}));
       showView("app").catch(() => {});
     };
+    // navigate is stable for the life of the router.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Tell Rust where the page view starts: right under the real toolbar height.
@@ -93,7 +108,7 @@ export default function BrowsePage() {
     if (!el) return;
     const report = () => {
       const r = el.getBoundingClientRect();
-      setBrowserTop(Math.ceil(r.bottom), Math.floor(r.left), toastRoom).catch(() => {});
+      setBrowserTop(Math.ceil(r.bottom), Math.floor(r.left)).catch(() => {});
     };
     report();
     if (typeof ResizeObserver === "undefined") return;
@@ -104,22 +119,19 @@ export default function BrowsePage() {
       ro.disconnect();
       window.removeEventListener("resize", report);
     };
-  }, [toastRoom]);
+  }, []);
 
-  // While the pop-up shows, shrink the page view from the bottom by its height plus 16 px.
-  useLayoutEffect(() => {
-    const el = toastBox.current;
-    if (!toast || !el) {
-      setToastRoom(0);
-      return;
+  // Show the pop-up over the page (its own native view), or hide it.
+  useEffect(() => {
+    if (toast) {
+      const theme = document.documentElement.dataset.theme ?? "dark";
+      sendToast(() => toastShow({ toast, theme }));
+    } else {
+      sendToast(toastHide);
     }
-    const measure = () => setToastRoom(Math.ceil(el.getBoundingClientRect().height) + 16);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [toast]);
+  }, [toast, sendToast]);
+  // Leaving Browse takes the pop-up with it.
+  useEffect(() => () => sendToast(toastHide), [sendToast]);
 
   // The assign dialog can't sit under the native page view, so hide it meanwhile.
   useEffect(() => {
@@ -218,12 +230,6 @@ export default function BrowsePage() {
           onError={(message) => setToast({ kind: "error", message })}
         />
       </div>
-
-      {toast && (
-        <div ref={toastBox} className="fixed bottom-[16px] right-[16px] z-30">
-          <GrabToast toast={toast} onClose={() => setToast(null)} />
-        </div>
-      )}
 
       {/* Visible only until the first page opens; the page view covers it after that. */}
       <div className="flex-1 flex items-center justify-center text-[var(--tt-muted)] text-[14px] px-[24px] text-center">
