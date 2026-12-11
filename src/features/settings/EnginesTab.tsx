@@ -287,6 +287,37 @@ export default function EnginesTab() {
           </ul>
         </SortableContext>
       </DndContext>
+
+      <details className="rounded-[10px] border border-[var(--tt-border)] px-[14px] py-[10px]">
+        <summary className="cursor-pointer text-[14px] font-medium">Which engines handle adult (NSFW) chapters?</summary>
+        <ul className="mt-[8px] flex flex-col gap-[6px] text-[13px] text-[var(--tt-muted)] list-disc pl-[18px]">
+          <li>
+            <b className="text-[var(--tt-text)]">Google, Bing, DeepL, Google Cloud, Azure:</b> no content filter. They
+            translate anything, though they sometimes tone down slang.
+          </li>
+          <li>
+            <b className="text-[var(--tt-text)]">Local models:</b> no filter, and nothing leaves your computer. The
+            safest choice for explicit chapters if your PC can run one.
+          </li>
+          <li>
+            <b className="text-[var(--tt-text)]">DeepSeek</b> (OpenAI-compatible): fairly relaxed about sexual content,
+            stricter about Chinese politics.
+          </li>
+          <li>
+            <b className="text-[var(--tt-text)]">OpenRouter:</b> depends on the model you pick; many open models are
+            permissive.
+          </li>
+          <li>
+            <b className="text-[var(--tt-text)]">Gemini:</b> blocks explicit passages by default. You'll see an
+            "empty or refused reply" error.
+          </li>
+          <li>
+            <b className="text-[var(--tt-text)]">OpenAI and Claude:</b> expect refusals or softened wording on
+            explicit scenes. Their rules limit sexual content, so sending a lot of it with your own key can get
+            warnings on your account.
+          </li>
+        </ul>
+      </details>
     </div>
   );
 }
