@@ -130,6 +130,7 @@ export default function ChapterView({
   paragraphs,
   selected,
   showDrafts,
+  showRaws = true,
   onSelect,
   sourceLang = "zh",
 }: {
@@ -139,6 +140,7 @@ export default function ChapterView({
   paragraphs: Paragraph[];
   selected: number[];
   showDrafts: boolean;
+  showRaws?: boolean;
   onSelect: (index: number, shift: boolean) => void;
   sourceLang?: Lang;
 }) {
@@ -239,14 +241,21 @@ export default function ChapterView({
                       : "transparent",
                 }}
               >
-                <span
-                  className="block text-[17px] leading-[1.85] text-[var(--tt-text)]"
-                  style={{ fontFamily: '"Noto Sans SC", sans-serif' }}
-                >
-                  {p.text}
-                </span>
+                {showRaws && (
+                  <span
+                    className="block text-[17px] leading-[1.85] text-[var(--tt-text)]"
+                    style={{ fontFamily: '"Noto Sans SC", sans-serif' }}
+                  >
+                    {p.text}
+                  </span>
+                )}
+                {!showRaws && !p.draft && (
+                  <span className="block text-[14px] leading-[1.6] italic text-[var(--tt-muted)]">
+                    (no draft yet)
+                  </span>
+                )}
                 {showDrafts && p.draft && (
-                  <span className="block mt-[4px] text-[14px] leading-[1.6] text-[var(--tt-muted)]">
+                  <span className={`block ${showRaws ? "mt-[4px]" : ""} text-[14px] leading-[1.6] text-[var(--tt-muted)]`}>
                     {p.draft}
                   </span>
                 )}

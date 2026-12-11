@@ -35,6 +35,7 @@ export default function TranslatePage() {
   const [failed, setFailed] = useState(false);
   const [selected, dispatch] = useReducer(selectionReducer, [] as number[]);
   const [showDrafts, setShowDrafts] = useState(true);
+  const [showRaws, setShowRaws] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelRun, setPanelRun] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -243,10 +244,23 @@ export default function TranslatePage() {
           </span>
           <button
             type="button"
-            onClick={() => setShowDrafts((v) => !v)}
+            onClick={() => {
+              setShowDrafts((v) => !v);
+              setShowRaws(true);
+            }}
             className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px]"
           >
             {showDrafts ? "Hide drafts" : "Show drafts"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowRaws((v) => !v);
+              setShowDrafts(true);
+            }}
+            className="px-[12px] py-[7px] rounded-[8px] border border-[var(--tt-border)] text-[13px]"
+          >
+            {showRaws ? "Hide raws" : "Show raws"}
           </button>
           <QuickTranslate
             chapter={chapter}
@@ -275,6 +289,7 @@ export default function TranslatePage() {
             paragraphs={paragraphs}
             selected={selected}
             showDrafts={showDrafts}
+            showRaws={showRaws}
             sourceLang={sourceLang}
             onSelect={(index, shift) =>
               dispatch({ type: shift ? "shiftClick" : "click", index })

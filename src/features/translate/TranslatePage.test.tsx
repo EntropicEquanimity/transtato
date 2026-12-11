@@ -111,3 +111,34 @@ describe("TranslatePage new post", () => {
     expect(await screen.findByDisplayValue("Chapter 7: Edited")).toBeInTheDocument();
   });
 });
+
+describe("TranslatePage hide raws", () => {
+  beforeAll(() => {
+    // jsdom has no layout: give every element a size so the list can measure.
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 100 });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 760 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 700 });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 760 });
+  });
+  beforeEach(() => vi.clearAllMocks());
+
+  it("hides the source text, keeps empty paragraphs clickable, and excludes hide drafts", async () => {
+    const mk = (id: number, draft: string | null) => ({
+      id, chapterId: 7, rawVersion: 1, idx: id, text: `源文${id}`, draft, staleDraft: false,
+    });
+    vi.mocked(ipc.getChapter).mockResolvedValue({ chapter, paragraphs: [mk(1, "Draft one"), mk(2, null)] });
+    setup({ lastChapterId: 7 });
+    const user = userEvent.setup();
+    expect(await screen.findByText("源文1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Hide raws" }));
+    expect(screen.queryByText("源文1")).toBeNull();
+    expect(screen.getByText("Draft one")).toBeInTheDocument();
+    expect(screen.getByText("(no draft yet)")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Hide drafts" }));
+    expect(screen.getByText("源文1")).toBeInTheDocument();
+    expect(screen.queryByText("Draft one")).toBeNull();
+    expect(screen.getByRole("button", { name: "Hide raws" })).toBeInTheDocument();
+  });
+});

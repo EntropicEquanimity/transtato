@@ -85,7 +85,7 @@ export default function QuickTranslate({
       });
       if (r.done > 0 && chapter.status === "raw") await setChapterStatus(chapter.id, "drafted");
       const parts = [`Translated ${r.done} ${r.done === 1 ? "paragraph" : "paragraphs"} with ${engine.name}.`];
-      if (r.failed > 0) parts.push(`${r.failed} couldn't be translated.`);
+      if (r.failed > 0) parts.push(`${r.failed} couldn't be translated${r.reason ? ` (${r.reason})` : ""}.`);
       if (ctl.signal.aborted) parts.push("Stopped early.");
       onNotice(parts.join(" "));
     } catch {
