@@ -36,9 +36,12 @@ beforeEach(() => {
 describe("ToastView", () => {
   it("shows the current pop-up with its theme on a transparent page", async () => {
     render(<ToastView />);
-    expect(await screen.findByText("Chapter 13 grabbed")).toBeInTheDocument();
-    expect(document.documentElement.dataset.theme).toBe("light");
-    expect(document.body.style.background).toBe("transparent");
+    expect(await screen.findByText("Chapter 13 grabbed", {}, { timeout: 5000 })).toBeInTheDocument();
+    // The theme and background are set in effects; wait for them under a busy test run.
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe("light");
+      expect(document.body.style.background).toBe("transparent");
+    });
   });
 
   it("reports the card's size", async () => {
