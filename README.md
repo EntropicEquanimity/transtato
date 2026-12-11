@@ -12,6 +12,10 @@ A desktop helper for web novel translators. It runs entirely on your own compute
 
 **Status:** early development; the first test releases are beta versions. See [the design](docs/superpowers/specs/2026-12-10-transtato-design.md).
 
+## Known issues
+
+- **Some links and buttons in the built-in browser don't respond to a left click** (for example the Preview button in the WordPress editor). Click them with the **middle mouse button** instead, which opens them in a new tab. These are mostly links that open a new window.
+
 ## Install
 
 1. Open the [latest release](https://github.com/EntropicEquanimity/transtato/releases/latest) and download the installer for your system.
