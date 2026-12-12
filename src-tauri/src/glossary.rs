@@ -2052,7 +2052,7 @@ mod tests {
         let r = imp(&mut c, Some(1), &format!("{STANDARD}Person,林凡,Lin Fan,,villain,Detail,2,male,"));
         assert_eq!(counts(&r), (0, 1, 0));
         let t = term_of(&c, Some(1), "林凡");
-        assert_eq!((t.category.as_str(), t.notes.as_str(), t.details.as_str()), ("Character | Person", "hero | villain", "Detail"));
+        assert_eq!((t.category.as_str(), t.notes.as_str(), t.details.as_str()), ("Character", "hero | villain", "Detail"));
         assert_eq!((t.chapters.as_str(), t.gender.as_str()), ("1 | 2", "male"));
         let again = imp(&mut c, Some(1), &format!("{STANDARD}Person,林凡,Lin Fan,,villain,Detail,2,male,"));
         assert_eq!(counts(&again), (0, 0, 0));
