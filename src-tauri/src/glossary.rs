@@ -859,6 +859,53 @@ pub fn move_term(conn: &Connection, id: i64, scope: Scope) -> AppResult<Glossary
     term_view(conn, id)
 }
 
+/// Deletes every listed term in one transaction; returns how many existed.
+pub fn delete_terms(conn: &mut Connection, ids: &[i64]) -> AppResult<usize> {
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    for id in ids {
+        n += tx.execute("DELETE FROM glossary_terms WHERE id = ?1", [id])?;
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Sets the category and/or swap of every listed term in one transaction.
+pub fn update_terms(conn: &mut Connection, ids: &[i64], category: Option<&str>, swap: Option<&str>) -> AppResult<usize> {
+    if let Some(s) = swap
+        && !matches!(s, "auto" | "on" | "off")
+    {
+        return Err(AppError::Invalid("Swap must be auto, on or off.".into()));
+    }
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    for id in ids {
+        if let Some(c) = category {
+            n += tx.execute(
+                "UPDATE glossary_terms SET category = ?2, updated_at = datetime('now') WHERE id = ?1",
+                params![id, c.trim()],
+            )?;
+        }
+        if let Some(s) = swap {
+            n += tx.execute("UPDATE glossary_terms SET swap = ?2 WHERE id = ?1", params![id, s])?;
+        }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Moves every listed term to a scope (`None` is global) in one transaction.
+pub fn move_terms(conn: &mut Connection, ids: &[i64], scope: Scope) -> AppResult<usize> {
+    check_scope(conn, scope)?;
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    for id in ids {
+        n += tx.execute("UPDATE glossary_terms SET novel_id = ?2 WHERE id = ?1", params![id, scope])?;
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 // ---------- import and export ----------
 
 /// What an import did to the glossary.
@@ -1398,9 +1445,84 @@ pub async fn move_glossary_term(
     db.with(|c| move_term(c, id, novel_id))
 }
 
+#[tauri::command]
+pub async fn delete_glossary_terms(db: tauri::State<'_, Db>, ids: Vec<i64>) -> Result<usize, AppError> {
+    db.with(|c| delete_terms(c, &ids))
+}
+
+#[tauri::command]
+pub async fn update_glossary_terms(
+    db: tauri::State<'_, Db>,
+    ids: Vec<i64>,
+    category: Option<String>,
+    swap: Option<String>,
+) -> Result<usize, AppError> {
+    db.with(|c| update_terms(c, &ids, category.as_deref(), swap.as_deref()))
+}
+
+#[tauri::command]
+pub async fn move_glossary_terms(
+    db: tauri::State<'_, Db>,
+    ids: Vec<i64>,
+    novel_id: Option<i64>,
+) -> Result<usize, AppError> {
+    db.with(|c| move_terms(c, &ids, novel_id))
+}
+
+/// The part of `source_text` that reads like `chinese` (compared after Traditional to Simplified),
+/// as written in `source_text`. None when it does not occur.
+pub fn find_in_source(chinese: &str, source_text: &str) -> Option<String> {
+    let want: Vec<char> = normalise(chinese.trim()).chars().filter(|c| !c.is_whitespace()).collect();
+    if want.is_empty() {
+        return None;
+    }
+    let hay: Vec<char> = source_text.chars().collect();
+    let norm: Vec<char> = hay.iter().map(|c| simp(*c)).collect();
+    if norm.len() < want.len() {
+        return None;
+    }
+    (0..=norm.len() - want.len())
+        .find(|&i| norm[i..i + want.len()] == want[..])
+        .map(|i| hay[i..i + want.len()].iter().collect())
+}
+
+/// Asks Google Translate (English to Chinese) for `english`, and returns the Chinese only if it occurs in `source_text`.
+/// Any failure or a slow answer gives None.
+#[tauri::command]
+pub async fn guess_term_source(
+    registry: tauri::State<'_, std::sync::Arc<crate::engines::registry::Registry>>,
+    english: String,
+    source_text: String,
+) -> Result<Option<String>, AppError> {
+    use crate::engines::{langs::Lang, EngineConfig, TranslateRequest};
+    let english = english.trim().to_string();
+    if english.is_empty() || source_text.trim().is_empty() {
+        return Ok(None);
+    }
+    let Some(engine) = registry.get("google_free") else { return Ok(None) };
+    let req = TranslateRequest { source: Lang::En, target: Lang::Zh, paragraphs: vec![english], glossary: vec![] };
+    let cfg = EngineConfig::default();
+    let call = engine.translate(&req, &cfg);
+    let out = match tokio::time::timeout(std::time::Duration::from_secs(4), call).await {
+        Ok(Ok(v)) => v,
+        _ => return Ok(None),
+    };
+    Ok(out.first().and_then(|zh| find_in_source(zh, &source_text)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_in_source_matches_across_scripts() {
+        assert_eq!(find_in_source("林凡", "这时林凡走了").as_deref(), Some("林凡"));
+        // Simplified guess, Traditional source: the source's own characters come back.
+        assert_eq!(find_in_source("青云宗", "他來到青雲宗門前").as_deref(), Some("青雲宗"));
+        assert_eq!(find_in_source("门派", "他來到門派").as_deref(), Some("門派"));
+        assert_eq!(find_in_source("不存在", "这时林凡走了"), None);
+        assert_eq!(find_in_source("  ", "林凡"), None);
+    }
 
     fn csv(s: &str) -> Vec<Vec<String>> {
         parse_delimited(s, ',')
@@ -1644,8 +1766,29 @@ mod tests {
     fn db_with_novels() -> Connection {
         let mut c = Connection::open_in_memory().unwrap();
         crate::db::migrations::run_migrations(&mut c).unwrap();
+        c.execute("DELETE FROM glossary_terms", []).unwrap(); // the starter terms
         c.execute("INSERT INTO novels (id, title_src, source_lang) VALUES (1, 'n', 'zh'), (2, 'm', 'zh')", []).unwrap();
         c
+    }
+
+    #[test]
+    fn bulk_delete_update_and_move() {
+        let mut c = db_with_novels();
+        let a = add_term(&c, Some(1), &nt("甲甲", "Jia")).unwrap().id;
+        let b = add_term(&c, Some(1), &nt("乙乙", "Yi")).unwrap().id;
+        let d = add_term(&c, Some(1), &nt("丙丙", "Bing")).unwrap().id;
+        assert_eq!(update_terms(&mut c, &[a, b], Some(" Object "), Some("off")).unwrap(), 4);
+        let t = get_info(&c, Some(1)).unwrap().terms;
+        let find = |id| t.iter().find(|x| x.id == id).unwrap();
+        assert_eq!((find(a).category.as_str(), find(a).swap.as_str()), ("Object", "off"));
+        assert_eq!((find(b).category.as_str(), find(d).category.as_str(), find(d).swap.as_str()), ("Object", "", "auto"));
+        assert!(update_terms(&mut c, &[a], None, Some("maybe")).is_err());
+        assert!(move_terms(&mut c, &[a], Some(99)).is_err());
+        assert_eq!(move_terms(&mut c, &[a, b], None).unwrap(), 2);
+        assert_eq!(get_info(&c, None).unwrap().terms.len(), 2);
+        assert_eq!(delete_terms(&mut c, &[a, d, 12345]).unwrap(), 2);
+        assert_eq!(get_info(&c, None).unwrap().terms.len(), 1);
+        assert_eq!(get_info(&c, Some(1)).unwrap().terms.len(), 0);
     }
 
     fn nt(s: &str, t: &str) -> NewTerm {

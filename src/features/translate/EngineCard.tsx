@@ -92,7 +92,7 @@ export default function EngineCard({
         </button>
       </div>
       {hasText && (
-        <p className="leading-[1.6] text-[var(--tt-text)] whitespace-pre-wrap">
+        <p data-engine-output className="leading-[1.6] text-[var(--tt-text)] whitespace-pre-wrap">
           {segments!.map((s, i) =>
             s.unique ? (
               <mark

@@ -22,7 +22,7 @@ export interface BrowserToolbarProps {
   /** The running "Grab next…" batch, if any. */
   batch: BatchProgress | null;
   onGrab: () => void;
-  onGrabNext: (n: number) => void;
+  onGrabNext: (n: number, split: boolean) => void;
   onStop: () => void;
   /** Whether the open page is bookmarked (fills the star). */
   bookmarked?: boolean;
@@ -45,11 +45,19 @@ export default function BrowserToolbar({
   const [address, setAddress] = useState(url);
   const [menuOpen, setMenuOpen] = useState(false);
   const editing = useRef(false);
+  const [splitLimit, setSplitLimit] = useState(4000);
+  const [split, setSplit] = useState(true);
   const [engine, setEngine] = useState<SearchEngine>("duckduckgo");
 
   useEffect(() => {
     getSetting<string>("searchEngine", "duckduckgo")
       .then((v) => isSearchEngine(v) && setEngine(v))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    getSetting<number>("splitLimit", 4000)
+      .then((v) => typeof v === "number" && setSplitLimit(v))
       .catch(() => {});
   }, []);
 
@@ -174,6 +182,15 @@ export default function BrowserToolbar({
           </button>
       )}
 
+      {running && (
+        <div
+          role="alert"
+          className="basis-full px-[12px] py-[8px] rounded-[8px] border border-[var(--tt-accent)] bg-[var(--tt-sel)] text-[13px] font-semibold"
+        >
+          Stay on this page until grabbing finishes — leaving it stops grabbing.
+        </div>
+      )}
+
       {/* An in-flow row, not a popover: the page view below the toolbar would hide a popover. */}
       {menuOpen && !running && (
         <div
@@ -185,6 +202,12 @@ export default function BrowserToolbar({
           <span className="text-[12px] text-[var(--tt-muted)] mr-auto">
             Grab this chapter and the ones after it, following each page's next-chapter link:
           </span>
+          {splitLimit > 0 && (
+            <label className="basis-full flex items-center justify-end gap-[8px] text-[13px]">
+              <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} />
+              Split long chapters into parts
+            </label>
+          )}
           {BATCH_SIZES.map((n) => (
             <button
               key={n}
@@ -192,7 +215,7 @@ export default function BrowserToolbar({
               role="menuitem"
               onClick={() => {
                 setMenuOpen(false);
-                onGrabNext(n);
+                onGrabNext(n, splitLimit > 0 && split);
               }}
               className="h-[32px] px-[12px] rounded-[8px] border border-[var(--tt-border)] text-[13px] hover:bg-[var(--tt-sel)]"
             >

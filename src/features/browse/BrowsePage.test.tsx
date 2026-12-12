@@ -11,6 +11,8 @@ vi.mock("@/lib/ipc", async (orig) => ({
   grab: vi.fn(),
   listBookmarks: vi.fn(),
   onBatchProgress: vi.fn(),
+  saveGrab: vi.fn(),
+  stopGrab: vi.fn(),
   onBrowserTitle: vi.fn(),
   onBrowserUrl: vi.fn(),
   onTabsChanged: vi.fn(),
@@ -47,7 +49,7 @@ const done: GrabDone = {
 let fireAction: (a: ToastAction) => void = () => {};
 
 function setup() {
-  render(
+  return render(
     <MemoryRouter initialEntries={["/browse"]}>
       <Routes>
         <Route path="/browse" element={<BrowsePage />} />
@@ -84,6 +86,79 @@ const savedToast = {
   paragraphs: 3,
   novelTitle: "Invented Novel",
 };
+
+const longDone = {
+  ...done,
+  chapter: null,
+  novelId: 5,
+  charCount: 12345,
+  splitParts: 3,
+} as unknown as GrabDone;
+
+describe("BrowsePage split question", () => {
+  beforeEach(() => {
+    vi.mocked(ipc.grab).mockResolvedValue(longDone);
+    vi.mocked(ipc.saveGrab).mockResolvedValue({ id: 78, number: 14 } as never);
+  });
+
+  it("asks before saving a long chapter, and hides the page view meanwhile", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Grab" }));
+    expect(await screen.findByText(/This chapter is long \(12,345 characters\)\. Split it into 3 parts\?/)).toBeInTheDocument();
+    expect(ipc.saveGrab).not.toHaveBeenCalled();
+    await waitFor(() => expect(ipc.showView).toHaveBeenLastCalledWith("app"));
+  });
+
+  it("Split into 3 parts saves with split true", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Grab" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Split into 3 parts" }));
+    await waitFor(() =>
+      expect(ipc.saveGrab).toHaveBeenCalledWith(5, longDone.result, null, true),
+    );
+    await waitFor(() => expect(ipc.showView).toHaveBeenLastCalledWith("browse"));
+  });
+
+  it("Keep as one chapter saves with split false", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Grab" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Keep as one chapter" }));
+    await waitFor(() =>
+      expect(ipc.saveGrab).toHaveBeenCalledWith(5, longDone.result, null, false),
+    );
+  });
+
+  it("Cancel saves nothing", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Grab" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(ipc.saveGrab).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("BrowsePage leaving during a batch", () => {
+  it("stops the batch when the page unmounts while it runs", async () => {
+    let progress: (p: ipc.BatchProgress) => void = () => {};
+    vi.mocked(ipc.onBatchProgress).mockImplementation(async (cb) => {
+      progress = cb;
+      return () => {};
+    });
+    vi.mocked(ipc.stopGrab).mockResolvedValue(undefined);
+    const view = setup();
+    await waitFor(() => expect(ipc.onBatchProgress).toHaveBeenCalled());
+    act(() => progress({ done: 1, total: 5, finished: false }));
+    view.unmount();
+    expect(ipc.stopGrab).toHaveBeenCalled();
+  });
+
+  it("does not call stop when nothing is running", async () => {
+    const view = setup();
+    await waitFor(() => expect(ipc.onBatchProgress).toHaveBeenCalled());
+    view.unmount();
+    expect(ipc.stopGrab).not.toHaveBeenCalled();
+  });
+});
 
 describe("BrowsePage pop-up", () => {
   it("sends a grab's pop-up to the pop-up view with the theme, and never shrinks the page", async () => {

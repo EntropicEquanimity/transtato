@@ -57,8 +57,23 @@ pub struct GrabDone {
     pub verdict: GarbleVerdict,
     pub novel_id: Option<i64>,
     pub novel_title: Option<String>,
-    /// Set when the chapter was saved (known novel, no garbled text).
+    /// Set when the chapter was saved (known novel, no garbled text, no split to ask about).
     pub chapter: Option<Chapter>,
+    /// The chapter's length in characters.
+    pub char_count: usize,
+    /// How many parts the chapter would be split into, when it is longer than the split limit.
+    /// A known novel's chapter is then not saved: the UI asks, then calls `save_grab`.
+    pub split_parts: Option<usize>,
+}
+
+/// How many parts `paragraphs` would be split into at `limit` characters, if more than one.
+pub fn split_parts_for(paragraphs: &[String], limit: usize) -> Option<usize> {
+    let n = crate::db::split::split_paragraphs(paragraphs, limit).len();
+    (n > 1).then_some(n)
+}
+
+fn total_chars(paragraphs: &[String]) -> usize {
+    paragraphs.iter().map(|p| crate::db::split::char_count(p)).sum()
 }
 
 /// Per-site helper that overrides the generic extractor, chosen by the page's host.
@@ -102,8 +117,14 @@ pub fn match_novel(url: &str, novels: &[Novel]) -> Option<i64> {
 }
 
 /// Saves a grab into a novel. A page grabbed before gets a new raw version (drafts kept);
-/// a new page becomes the chapter after the novel's last.
-pub fn save_grab_to(conn: &mut Connection, novel_id: i64, r: &GrabResult) -> AppResult<Chapter> {
+/// a new page becomes the chapter after the novel's last. A chapter over the split limit is
+/// split into parts when `split` is set, and kept whole otherwise.
+pub fn save_grab_to(
+    conn: &mut Connection,
+    novel_id: i64,
+    r: &GrabResult,
+    split: bool,
+) -> AppResult<Chapter> {
     let existing: Option<i32> = conn
         .query_row(
             "SELECT number FROM chapters WHERE novel_id = ?1 AND url = ?2 ORDER BY number LIMIT 1",
@@ -115,7 +136,7 @@ pub fn save_grab_to(conn: &mut Connection, novel_id: i64, r: &GrabResult) -> App
         Some(n) => n,
         None => library::next_chapter_number(conn, novel_id)?,
     };
-    let limit = library::commands::split_limit(conn)?;
+    let limit = if split { library::commands::split_limit(conn)? } else { 0 };
     let parts = library::save_raw_chapter_parts(
         conn,
         novel_id,
@@ -269,13 +290,18 @@ pub async fn grab(app: AppHandle) -> Result<GrabDone, AppError> {
         .map(|n| n.source_lang)
         .unwrap_or_else(|| garble::guess_lang(&result.paragraphs));
     let verdict = garble::check(&result.paragraphs, lang);
-    let chapter = match (novel, &verdict) {
-        (Some(n), GarbleVerdict::Ok) => {
-            Some(app.state::<Db>().with(|c| save_grab_to(c, n.id, &result))?)
-        }
+    let limit = app.state::<Db>().with(|c| library::commands::split_limit(c))?;
+    let split_parts = split_parts_for(&result.paragraphs, limit);
+    let chapter = match (novel, &verdict, split_parts) {
+        (Some(n), GarbleVerdict::Ok, None) => Some(
+            app.state::<Db>()
+                .with(|c| save_grab_to(c, n.id, &result, true))?,
+        ),
         _ => None,
     };
     let done = GrabDone {
+        char_count: total_chars(&result.paragraphs),
+        split_parts,
         result,
         verdict,
         novel_id: novel.map(|n| n.id),
@@ -300,8 +326,9 @@ pub fn save_grab(
     novel_id: i64,
     result: GrabResult,
     book_url_prefix: Option<String>,
+    split: bool,
 ) -> Result<Chapter, AppError> {
-    db.with(|c| assign_and_save(c, novel_id, &result, book_url_prefix.as_deref()))
+    db.with(|c| assign_and_save(c, novel_id, &result, book_url_prefix.as_deref(), split))
 }
 
 fn assign_and_save(
@@ -309,6 +336,7 @@ fn assign_and_save(
     novel_id: i64,
     result: &GrabResult,
     book_url_prefix: Option<&str>,
+    split: bool,
 ) -> AppResult<Chapter> {
     let novel = library::get_novel(conn, novel_id)?;
     if let GarbleVerdict::Garbled { reason } = garble::check(&result.paragraphs, novel.source_lang)
@@ -321,12 +349,13 @@ fn assign_and_save(
             params![prefix, novel_id],
         )?;
     }
-    save_grab_to(conn, novel_id, result)
+    save_grab_to(conn, novel_id, result, split)
 }
 
 struct AppGrabber {
     app: AppHandle,
     novel_id: i64,
+    split: bool,
 }
 
 #[async_trait]
@@ -338,7 +367,7 @@ impl Grabber for AppGrabber {
     async fn save(&mut self, result: &GrabResult) -> Result<(), String> {
         self.app
             .state::<Db>()
-            .with(|c| save_grab_to(c, self.novel_id, result))
+            .with(|c| save_grab_to(c, self.novel_id, result, self.split))
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
@@ -369,7 +398,7 @@ impl Grabber for AppGrabber {
 /// Grabs the open chapter and the ones after it, `n` in all. Progress arrives as
 /// `batch-progress` events; the last one has `finished: true`.
 #[tauri::command]
-pub async fn grab_next(app: AppHandle, n: u32) -> Result<(), AppError> {
+pub async fn grab_next(app: AppHandle, n: u32, split: bool) -> Result<(), AppError> {
     if n == 0 || n > MAX_BATCH {
         return Err(AppError::Invalid(format!(
             "Pick between 1 and {MAX_BATCH} chapters."
@@ -392,6 +421,7 @@ pub async fn grab_next(app: AppHandle, n: u32) -> Result<(), AppError> {
         let mut grabber = AppGrabber {
             app: app2,
             novel_id: novel.id,
+            split,
         };
         batch::run_batch(&mut grabber, n, novel.source_lang).await;
     });
@@ -519,12 +549,14 @@ mod tests {
                 c,
                 n.id,
                 &grabbed("https://example.test/book/1/1", "山门前。"),
+                true,
             )?;
-            let b = save_grab_to(c, n.id, &grabbed("https://example.test/book/1/2", "老人。"))?;
+            let b = save_grab_to(c, n.id, &grabbed("https://example.test/book/1/2", "老人。"), true)?;
             let again = save_grab_to(
                 c,
                 n.id,
                 &grabbed("https://example.test/book/1/1", "山门前有雪。"),
+                true,
             )?;
             assert_eq!(a.number, 1);
             assert_eq!(b.number, 2);
@@ -555,12 +587,13 @@ mod tests {
                 "\u{E001}\u{E002}\u{E003}\u{E004}",
             );
             bad.paragraphs.truncate(1);
-            assert!(assign_and_save(c, n.id, &bad, None).is_err());
+            assert!(assign_and_save(c, n.id, &bad, None, true).is_err());
             let ch = assign_and_save(
                 c,
                 n.id,
                 &grabbed("https://example.test/book/9/1", "山门。"),
                 Some("https://example.test/book/9/"),
+                true,
             )?;
             assert_eq!(ch.number, 1);
             let novels: Vec<Novel> = library::list_novels(c)?
@@ -571,6 +604,56 @@ mod tests {
                 match_novel("https://example.test/book/9/2", &novels),
                 Some(n.id)
             );
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    fn long_grab(url: &str) -> GrabResult {
+        GrabResult {
+            url: url.into(),
+            title: "长章".into(),
+            paragraphs: (0..6).map(|i| format!("{i}{}", "雪".repeat(999))).collect(),
+            next_url: None,
+        }
+    }
+
+    #[test]
+    fn split_parts_for_counts_parts_only_over_the_limit() {
+        let r = long_grab("https://example.test/book/3/1");
+        assert_eq!(total_chars(&r.paragraphs), 6000);
+        assert_eq!(split_parts_for(&r.paragraphs, 4000), Some(2));
+        assert_eq!(split_parts_for(&r.paragraphs, 6000), None);
+        assert_eq!(split_parts_for(&r.paragraphs, 0), None);
+        assert_eq!(split_parts_for(&grabbed("u", "山门。").paragraphs, 4000), None);
+    }
+
+    #[test]
+    fn split_flag_decides_whether_a_long_chapter_is_split() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let n = library::create_novel(
+                c,
+                &library::NewNovel {
+                    title_src: "书".into(),
+                    title_en: String::new(),
+                    source_lang: Lang::Zh,
+                    site: "example".into(),
+                    book_url_prefix: None,
+                },
+            )?;
+            let limit = library::commands::split_limit(c)?;
+            assert_eq!(limit, 4000);
+            let whole = save_grab_to(c, n.id, &long_grab("https://example.test/book/3/1"), false)?;
+            assert_eq!(whole.part, None);
+            let count = |c: &Connection| -> i64 {
+                c.query_row("SELECT COUNT(*) FROM chapters WHERE novel_id = ?1", [n.id], |r| r.get(0))
+                    .unwrap()
+            };
+            assert_eq!(count(c), 1);
+            let first = save_grab_to(c, n.id, &long_grab("https://example.test/book/3/2"), true)?;
+            assert_eq!(first.part, Some(1));
+            assert_eq!(count(c), 3);
             Ok(())
         })
         .unwrap();

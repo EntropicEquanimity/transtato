@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } f
 import {
   addGlossaryTerm,
   deleteGlossaryTerm,
+  deleteGlossaryTerms,
   exportGlossaryFile,
   getChapter,
   getGlossary,
@@ -10,11 +11,13 @@ import {
   importGlossaryText,
   listNovels,
   moveGlossaryTerm,
+  moveGlossaryTerms,
   pickGlossaryFile,
   pickGlossarySavePath,
   setSetting,
   setTermSwap,
   updateGlossaryTerm,
+  updateGlossaryTerms,
   type GlossaryImportResult,
   type GlossaryInfo,
   type GlossaryTerm,
@@ -23,11 +26,14 @@ import {
   type SwapMode,
 } from "@/lib/ipc";
 import Modal, { Field, ModalActions } from "@/components/Modal";
+import ConfirmDialog from "@/features/library/ConfirmDialog";
+import CategorySelect, { useCategories } from "./CategorySelect";
+import TermDialog from "./TermDialog";
 import { buttonClass, dimWhenDisabled, hintClass, inputClass, primaryButtonClass } from "@/lib/ui";
 
 const errText = (e: unknown, fallback: string) => (e as { message?: string } | null)?.message || fallback;
-const emptyTerm: NewTerm = { source: "", target: "", notes: "", category: "", gender: "", details: "", chapters: "" };
 const GLOBAL = "global";
+const selectClass = "text-[13px] bg-transparent border border-[var(--tt-border)] rounded-[6px] max-w-[160px]";
 const swapChoices: { value: SwapMode; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "on", label: "On" },
@@ -38,80 +44,6 @@ const pill = "text-[11px] text-[var(--tt-muted)] bg-[var(--tt-border)] rounded-f
 
 const importedText = (r: GlossaryImportResult) =>
   `Imported: ${r.added} added, ${r.updated} updated, ${r.skipped} skipped.`;
-
-function TermDialog({
-  initial,
-  onSave,
-  onCancel,
-}: {
-  initial: NewTerm | null;
-  onSave: (t: NewTerm) => Promise<void>;
-  onCancel: () => void;
-}) {
-  const [term, setTerm] = useState<NewTerm>(initial ?? emptyTerm);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const set = (k: keyof NewTerm) => (e: { target: { value: string } }) =>
-    setTerm((t) => ({ ...t, [k]: e.target.value }));
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(term);
-    } catch (err) {
-      setError(errText(err, "Couldn't save that term."));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal as="form" onSubmit={(e) => void submit(e)} onCancel={onCancel} labelledBy="term-h">
-      <h2 id="term-h" className="text-[17px] font-semibold">
-        {initial ? "Edit term" : "Add term"}
-      </h2>
-      <div className="flex flex-col gap-[2px]">
-        <Field label="Source">
-          <input className={inputClass} value={term.source} onChange={set("source")} autoFocus />
-        </Field>
-        <span className={hintClass}>Separate other spellings with /</span>
-      </div>
-      <div className="flex flex-col gap-[2px]">
-        <Field label="English">
-          <input className={inputClass} value={term.target} onChange={set("target")} />
-        </Field>
-        <span className={hintClass}>Put other acceptable wordings after a /</span>
-      </div>
-      <Field label="Notes">
-        <input className={inputClass} value={term.notes} onChange={set("notes")} />
-      </Field>
-      <Field label="Details">
-        <input className={inputClass} value={term.details} onChange={set("details")} />
-      </Field>
-      <Field label="Chapters">
-        <input className={inputClass} value={term.chapters} onChange={set("chapters")} />
-      </Field>
-      <Field label="Category">
-        <input className={inputClass} value={term.category} onChange={set("category")} />
-      </Field>
-      <Field label="Gender">
-        <input className={inputClass} value={term.gender} onChange={set("gender")} />
-      </Field>
-      {error && (
-        <p role="alert" className="text-[13px] text-[var(--tt-ink)]">
-          {error}
-        </p>
-      )}
-      <ModalActions
-        onCancel={onCancel}
-        primaryLabel="Save"
-        primaryDisabled={busy || !term.source.trim() || !term.target.trim()}
-        primaryClass={`${primaryButtonClass} ${dimWhenDisabled}`}
-      />
-    </Modal>
-  );
-}
 
 function PasteDialog({
   onImport,
@@ -215,6 +147,8 @@ export default function GlossaryPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ term: GlossaryTerm | null } | null>(null);
   const [pasting, setPasting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -259,6 +193,7 @@ export default function GlossaryPage() {
     setInfo(null);
     setError(null);
     setNotice(null);
+    setSelected(new Set());
     getGlossary(novelId)
       .then((i) => live && apply(i))
       .catch((e) => live && setError(errText(e, "Couldn't load the glossary.")));
@@ -325,10 +260,12 @@ export default function GlossaryPage() {
       setNotice(`Exported ${n} ${n === 1 ? "term" : "terms"}.`);
     }, "Couldn't export the glossary.");
 
-  async function saveTerm(term: NewTerm) {
+  async function saveTerm(term: NewTerm, scope: number | null) {
     if (!ready) return;
-    if (dialog?.term) await updateGlossaryTerm(dialog.term.id, term);
-    else await addGlossaryTerm(novelId, term);
+    if (dialog?.term) {
+      await updateGlossaryTerm(dialog.term.id, term);
+      if (scope !== dialog.term.novelId) await moveGlossaryTerm(dialog.term.id, scope);
+    } else await addGlossaryTerm(scope, term);
     setDialog(null);
     await refresh();
   }
@@ -349,6 +286,13 @@ export default function GlossaryPage() {
       await refresh();
     }, "Couldn't move that term.");
 
+  const bulk = (job: () => Promise<unknown>, fallback: string) =>
+    run(async () => {
+      await job();
+      setSelected(new Set());
+      await refresh();
+    }, fallback);
+
   const isGlobalView = novelId === null;
   const match = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -361,12 +305,36 @@ export default function GlossaryPage() {
   }, [search, filter]);
   const terms = useMemo(() => (info?.terms ?? []).filter(match), [info, match]);
   const globals = useMemo(() => (isGlobalView ? [] : (info?.globalTerms ?? []).filter(match)), [info, match, isGlobalView]);
+  const chosen = useMemo(() => terms.filter((t) => selected.has(t.id)).map((t) => t.id), [terms, selected]);
+  const usedCategories = useMemo(
+    () => [...(info?.terms ?? []), ...(info?.globalTerms ?? [])].map((t) => t.category).filter(Boolean),
+    [info],
+  );
+  const cats = useCategories(usedCategories);
+  const allChosen = terms.length > 0 && chosen.length === terms.length;
+  const toggleAll = () => setSelected(allChosen ? new Set() : new Set(terms.map((t) => t.id)));
+  const toggleOne = (id: number) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const empty = info !== null && info.terms.length === 0 && (isGlobalView || info.globalTerms.length === 0);
 
   function row(t: GlossaryTerm, fromGlobal: boolean) {
     const muted = fromGlobal || t.overridden;
     return (
       <tr key={t.id} className={`border-b border-[var(--tt-border)] align-top ${muted ? "text-[var(--tt-muted)]" : ""}`}>
+        <td className="px-[8px] py-[6px]">
+          {!fromGlobal && (
+            <input
+              type="checkbox"
+              aria-label={`Select ${t.source}`}
+              checked={selected.has(t.id)}
+              onChange={() => toggleOne(t.id)}
+            />
+          )}
+        </td>
         <td className={`px-[8px] py-[6px] ${t.overridden ? "line-through" : ""}`}>
           <div>{t.source}</div>
           {t.aliases.length > 0 && (
@@ -406,27 +374,20 @@ export default function GlossaryPage() {
                 <button type="button" onClick={() => void remove(t)} className="text-[13px] underline">
                   Delete
                 </button>
-                {isGlobalView ? (
-                  (novels ?? []).length > 0 && (
-                    <select
-                      aria-label={`Move ${t.source} to…`}
-                      className="text-[13px] bg-transparent border border-[var(--tt-border)] rounded-[6px]"
-                      value=""
-                      onChange={(e) => e.target.value && void move(t, Number(e.target.value))}
-                    >
-                      <option value="">Move to…</option>
-                      {(novels ?? []).map((n) => (
-                        <option key={n.id} value={n.id}>
-                          {n.titleEn || n.titleSrc}
-                        </option>
-                      ))}
-                    </select>
-                  )
-                ) : (
-                  <button type="button" onClick={() => void move(t, null)} className="text-[13px] underline">
-                    Make global
-                  </button>
-                )}
+                <select
+                  aria-label={`Applies to ${t.source}`}
+                  className={selectClass}
+                  disabled={busy}
+                  value={t.novelId === null ? GLOBAL : String(t.novelId)}
+                  onChange={(e) => void move(t, e.target.value === GLOBAL ? null : Number(e.target.value))}
+                >
+                  <option value={GLOBAL}>Global</option>
+                  {(novels ?? []).map((n) => (
+                    <option key={n.id} value={String(n.id)}>
+                      {n.titleEn || n.titleSrc}
+                    </option>
+                  ))}
+                </select>
               </>
             )}
           </div>
@@ -471,6 +432,10 @@ export default function GlossaryPage() {
         </select>
       </Field>
 
+      <p className={`${hintClass} -mt-[8px]`}>
+        Global terms apply to every novel. When a novel has its own term for the same Chinese, the novel's term wins.
+      </p>
+
       <div className="flex flex-col gap-[2px]">
         <label className="flex items-center gap-[8px] text-[13px]">
           <input type="checkbox" role="switch" checked={swapOn} onChange={(e) => void toggleSwap(e.target.checked)} />
@@ -514,8 +479,8 @@ export default function GlossaryPage() {
       {empty ? (
         <p className="text-[var(--tt-muted)] mt-[8px]">
           {isGlobalView
-            ? "No global terms yet. Add terms every novel shares, like 轻功 → Qinggong, or import a file."
-            : "No terms yet. Import a file or paste from a spreadsheet above, or add terms by hand."}
+            ? "No global terms yet. Add terms every novel shares, like 轻功 → Qinggong, or import a file. Terms set to swap are put into the Chinese before Google, Bing or DeepL translate it; AI engines get the list as instructions."
+            : "No terms yet. Add terms by hand, or import a file or paste from a spreadsheet above. Terms set to swap are put into the Chinese before Google, Bing or DeepL translate it; AI engines get the list as instructions."}
           <button type="button" onClick={() => setDialog({ term: null })} className={`${buttonClass} ml-[10px]`}>
             Add term
           </button>
@@ -541,10 +506,81 @@ export default function GlossaryPage() {
                 Add term
               </button>
             </div>
+            {chosen.length > 0 && (
+              <div
+                role="region"
+                aria-label="Selected terms"
+                className="flex items-center gap-[10px] flex-wrap rounded-[9px] border border-[var(--tt-border)] px-[10px] py-[6px] text-[13px]"
+              >
+                <span className="font-medium">{chosen.length} selected</span>
+                <CategorySelect
+                  label="Set category for selected"
+                  placeholder="Set category…"
+                  value=""
+                  className={selectClass}
+                  options={cats.options}
+                  onAdd={cats.add}
+                  onChange={(category) =>
+                    void bulk(() => updateGlossaryTerms(chosen, { category }), "Couldn't change the category.")
+                  }
+                />
+                <div role="group" aria-label="Swap selected" className="inline-flex rounded-[7px] border border-[var(--tt-border)] overflow-hidden">
+                  {swapChoices.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void bulk(() => updateGlossaryTerms(chosen, { swap: c.value }), "Couldn't change swap.")
+                      }
+                      className="px-[7px] py-[2px] text-[12px] text-[var(--tt-muted)] whitespace-nowrap"
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  aria-label="Applies to selected"
+                  className={selectClass}
+                  disabled={busy}
+                  value=""
+                  onChange={(e) =>
+                    e.target.value &&
+                    void bulk(
+                      () => moveGlossaryTerms(chosen, e.target.value === GLOBAL ? null : Number(e.target.value)),
+                      "Couldn't move those terms.",
+                    )
+                  }
+                >
+                  <option value="">Applies to…</option>
+                  <option value={GLOBAL}>All novels (global)</option>
+                  {(novels ?? []).map((n) => (
+                    <option key={n.id} value={String(n.id)}>
+                      {n.titleEn || n.titleSrc}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="text-[13px] underline">
+                  Delete selected
+                </button>
+                <button type="button" onClick={() => setSelected(new Set())} className="text-[13px] underline">
+                  Clear selection
+                </button>
+              </div>
+            )}
             <table className="w-full text-[14px] border-collapse">
               <thead>
                 <tr className="text-left text-[12px] text-[var(--tt-muted)]">
-                  {["Source", "English", "Category", "Notes", "Gender", "Swap", "Where"].map((h) => (
+                  <th className="px-[8px] py-[6px] border-b border-[var(--tt-border)] w-[1%]">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all"
+                      checked={allChosen}
+                      disabled={terms.length === 0}
+                      onChange={toggleAll}
+                    />
+                  </th>
+                  {["Source", "English", "Category", "Notes", "Gender", "Swap", "Applies to"].map((h) => (
                     <th key={h} className="font-medium px-[8px] py-[6px] border-b border-[var(--tt-border)]">
                       {h}
                     </th>
@@ -557,7 +593,7 @@ export default function GlossaryPage() {
                   <Fragment>
                     <tr>
                       <th
-                        colSpan={7}
+                        colSpan={8}
                         className="text-left text-[12px] font-medium text-[var(--tt-muted)] px-[8px] pt-[14px] pb-[4px] border-b border-[var(--tt-border)]"
                       >
                         Global terms
@@ -577,6 +613,7 @@ export default function GlossaryPage() {
 
       {dialog && (
         <TermDialog
+          editing={dialog.term !== null}
           initial={
             dialog.term
               ? {
@@ -590,8 +627,22 @@ export default function GlossaryPage() {
                 }
               : null
           }
+          novels={novels ?? []}
+          initialScope={dialog.term ? dialog.term.novelId : (novelId ?? null)}
+          usedCategories={usedCategories}
           onSave={saveTerm}
           onCancel={() => setDialog(null)}
+        />
+      )}
+
+      {confirmDelete && (
+        <ConfirmDialog
+          message={`Delete ${chosen.length} ${chosen.length === 1 ? "term" : "terms"}? This can't be undone.`}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setConfirmDelete(false);
+            void bulk(() => deleteGlossaryTerms(chosen), "Couldn't delete those terms.");
+          }}
         />
       )}
     </main>

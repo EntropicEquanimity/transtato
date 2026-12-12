@@ -9,10 +9,12 @@ vi.mock("@/lib/ipc", () => ({
   getSetting: vi.fn(),
 }));
 
+let limit: number | undefined;
+
 function setup(url = "https://example-novels.test/book/2041/chapter/13", extra = {}, engine?: string) {
   vi.mocked(ipc.openUrl).mockResolvedValue();
   vi.mocked(ipc.browserNav).mockResolvedValue();
-  vi.mocked(ipc.getSetting).mockImplementation((async (_k: string, d: unknown) => engine ?? d) as never);
+  vi.mocked(ipc.getSetting).mockImplementation((async (k: string, d: unknown) => (k === "splitLimit" ? (limit ?? d) : (engine ?? d))) as never);
   const props = {
     url,
     grabbing: false,
@@ -27,7 +29,10 @@ function setup(url = "https://example-novels.test/book/2041/chapter/13", extra =
 }
 
 describe("BrowserToolbar", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    limit = undefined;
+  });
 
   it("Enter in the address bar opens the typed address", async () => {
     setup("");
@@ -84,7 +89,40 @@ describe("BrowserToolbar", () => {
     const items = screen.getAllByRole("menuitem").map((b) => b.textContent);
     expect(items).toEqual(["5 chapters", "10 chapters", "20 chapters"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "10 chapters" }));
-    expect(props.onGrabNext).toHaveBeenCalledWith(10);
+    expect(props.onGrabNext).toHaveBeenCalledWith(10, true);
+  });
+
+  it("Grab next… has a split checkbox, on by default, passed to onGrabNext", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Grab next…" }));
+    const box = await screen.findByRole("checkbox", { name: "Split long chapters into parts" });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("menuitem", { name: "5 chapters" }));
+    expect(props.onGrabNext).toHaveBeenCalledWith(5, false);
+  });
+
+  it("hides the split checkbox when the split limit is 0", async () => {
+    limit = 0;
+    const props = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Grab next…" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: "Split long chapters into parts" })).not.toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "5 chapters" }));
+    expect(props.onGrabNext).toHaveBeenCalledWith(5, false);
+  });
+
+  it("warns to stay on the page while a batch runs, and not otherwise", () => {
+    setup(undefined, { batch: { done: 1, total: 5, finished: false } });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Stay on this page until grabbing finishes — leaving it stops grabbing.",
+    );
+  });
+
+  it("shows no stay-on-page notice when idle", () => {
+    setup();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows Stop with progress while a batch runs", async () => {

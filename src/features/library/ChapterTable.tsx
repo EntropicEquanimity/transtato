@@ -37,23 +37,45 @@ export function StatusChip({ status }: { status: ChapterStatus }) {
 
 function RowMenu({ label, onDelete }: { label: string; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
+    const hide = () => setOpen(false);
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+    };
   }, [open]);
+  function toggle() {
+    if (!open && btn.current) {
+      // Fixed positioning escapes the table container's overflow clipping.
+      const r = btn.current.getBoundingClientRect();
+      const w = 120;
+      const h = 48;
+      const below = r.bottom + 4;
+      const top = below + h > window.innerHeight ? Math.max(4, r.top - 4 - h) : below;
+      setPos({ top, left: Math.max(4, r.right - w) });
+    }
+    setOpen((o) => !o);
+  }
   return (
     <div ref={box} className="relative inline-block" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <button
         type="button"
+        ref={btn}
         aria-label={`Menu for ${label}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
         className="px-[8px] py-[2px] rounded-[7px] text-[16px] text-[var(--tt-muted)] hover:bg-[var(--tt-sel)]"
       >
         ⋯
@@ -61,7 +83,8 @@ function RowMenu({ label, onDelete }: { label: string; onDelete: () => void }) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-[4px] z-20 w-[120px] py-[4px] rounded-[10px] bg-[var(--tt-panel)] border border-[var(--tt-border)] shadow-lg text-left"
+          style={{ position: "fixed", top: pos.top, left: pos.left }}
+          className="z-50 w-[120px] py-[4px] rounded-[10px] bg-[var(--tt-panel)] border border-[var(--tt-border)] shadow-lg text-left"
         >
           <button
             type="button"
@@ -83,10 +106,18 @@ function RowMenu({ label, onDelete }: { label: string; onDelete: () => void }) {
 export default function ChapterTable({
   rows,
   onDelete,
+  selected,
+  onToggle,
+  onToggleAll,
 }: {
   rows: ChapterRow[];
   onDelete?: (row: ChapterRow) => void;
+  selected?: ReadonlySet<number>;
+  onToggle?: (id: number) => void;
+  onToggleAll?: () => void;
 }) {
+  const selectable = !!selected && !!onToggle;
+  const allOn = selectable && rows.length > 0 && rows.every((r) => selected.has(r.id));
   const navigate = useNavigate();
   if (rows.length === 0) {
     return (
@@ -101,6 +132,16 @@ export default function ChapterTable({
       <table className="w-full min-w-[520px] border-collapse text-[13px]">
         <thead>
           <tr className="bg-[var(--tt-nav)] text-[var(--tt-muted)] text-left">
+            {selectable && (
+              <th scope="col" className="pl-[16px] pr-[4px] py-[12px] w-[1%]">
+                <input
+                  type="checkbox"
+                  aria-label="Select all chapters"
+                  checked={allOn}
+                  onChange={() => onToggleAll?.()}
+                />
+              </th>
+            )}
             <th scope="col" className={th}>Chapter</th>
             <th scope="col" className={th}>Novel</th>
             <th scope="col" className={th}>Status</th>
@@ -115,6 +156,16 @@ export default function ChapterTable({
               onClick={() => navigate(`/translate/${r.id}`)}
               className="border-t border-[var(--tt-border)] cursor-pointer hover:bg-[var(--tt-sel)]"
             >
+              {selectable && (
+                <td className="pl-[16px] pr-[4px] py-[12px]" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select chapter ${r.number}${r.part != null ? ` part ${r.part}` : ""}`}
+                    checked={selected.has(r.id)}
+                    onChange={() => onToggle(r.id)}
+                  />
+                </td>
+              )}
               <td className="px-[16px] py-[12px]">
                 <button type="button" className="font-medium text-left cursor-pointer">
                   {r.number}{r.part != null ? ` · Part ${r.part}` : ""} · {r.titleEn || r.titleSrc}

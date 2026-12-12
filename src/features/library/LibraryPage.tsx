@@ -33,6 +33,8 @@ export default function LibraryPage() {
   const [editing, setEditing] = useState<NovelSummary | null>(null);
   const [deletingNovel, setDeletingNovel] = useState<NovelSummary | null>(null);
   const [deletingChapter, setDeletingChapter] = useState<ChapterRow | null>(null);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [deletingMany, setDeletingMany] = useState(false);
 
   const loadNovels = useCallback(async () => {
     try {
@@ -60,6 +62,34 @@ export default function LibraryPage() {
       live = false;
     };
   }, [filter, selected, reload]);
+
+  useEffect(() => {
+    setChecked(new Set());
+  }, [filter, selected]);
+
+  function toggleOne(id: number) {
+    setChecked((c) => {
+      const n = new Set(c);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  }
+
+  function toggleAll() {
+    setChecked((c) => (rows.length > 0 && rows.every((r) => c.has(r.id)) ? new Set() : new Set(rows.map((r) => r.id))));
+  }
+
+  async function confirmDeleteMany() {
+    const ids = [...checked];
+    setDeletingMany(false);
+    setChecked(new Set());
+    try {
+      await Promise.allSettled(ids.map((id) => deleteChapter(id)));
+    } finally {
+      setReload((r) => r + 1);
+      await loadNovels();
+    }
+  }
 
   async function save(novel: NewNovel) {
     await createNovel(novel);
@@ -181,7 +211,32 @@ export default function LibraryPage() {
             );
           })}
         </div>
-        <ChapterTable rows={rows} onDelete={setDeletingChapter} />
+        {checked.size > 0 && (
+          <div className="flex items-center gap-[12px] px-[16px] py-[8px] rounded-[10px] bg-[var(--tt-sel)] text-[13px]">
+            <span className="mr-auto">{checked.size} selected</span>
+            <button
+              type="button"
+              onClick={() => setDeletingMany(true)}
+              className="px-[12px] py-[6px] rounded-[8px] border border-[var(--tt-border)] text-[var(--tt-text)]"
+            >
+              Delete
+            </button>
+            <button
+              type="button"
+              onClick={() => setChecked(new Set())}
+              className="px-[12px] py-[6px] rounded-[8px] text-[var(--tt-muted)]"
+            >
+              Clear selection
+            </button>
+          </div>
+        )}
+        <ChapterTable
+          rows={rows}
+          onDelete={setDeletingChapter}
+          selected={checked}
+          onToggle={toggleOne}
+          onToggleAll={toggleAll}
+        />
       </section>
 
       {importing && (
@@ -208,6 +263,13 @@ export default function LibraryPage() {
           message={`Delete chapter ${deletingChapter.number}${deletingChapter.part != null ? ` · Part ${deletingChapter.part}` : ""}? Daily backups can bring it back.`}
           onConfirm={() => void confirmDeleteChapter()}
           onCancel={() => setDeletingChapter(null)}
+        />
+      )}
+      {deletingMany && (
+        <ConfirmDialog
+          message={`Delete ${checked.size} chapter${checked.size === 1 ? "" : "s"}? Daily backups can bring them back.`}
+          onConfirm={() => void confirmDeleteMany()}
+          onCancel={() => setDeletingMany(false)}
         />
       )}
       {adding && <AddNovelDialog onSave={save} onCancel={() => setAdding(false)} />}

@@ -24,6 +24,7 @@ import {
   type TabInfo,
 } from "@/lib/ipc";
 import AssignNovelDialog, { type AssignChoice } from "./AssignNovelDialog";
+import SplitChapterDialog from "./SplitChapterDialog";
 import BookmarksBar from "./BookmarksBar";
 import { findByUrl, togglePage } from "./bookmarkOps";
 import BrowserToolbar from "./BrowserToolbar";
@@ -48,6 +49,12 @@ export default function BrowsePage() {
   const [batch, setBatch] = useState<BatchProgress | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [assign, setAssign] = useState<GrabDone | null>(null);
+  // A long chapter waiting for the split answer; `target` is set once its novel is known.
+  const [pendingSplit, setPendingSplit] = useState<{
+    done: GrabDone;
+    target: { novelId: number; novelTitle: string | null; prefix: string | null };
+  } | null>(null);
+  const batchRunning = useRef(false);
   const [tabs, setTabs] = useState<TabInfo[]>([]);
   const [marks, setMarks] = useState<Bookmark[]>([]);
   const chrome = useRef<HTMLDivElement>(null);
@@ -140,13 +147,25 @@ export default function BrowsePage() {
   useEffect(() => () => sendToast(toastHide), [sendToast]);
 
   // The assign dialog can't sit under the native page view, so hide it meanwhile.
+  const dialogOpen = !!assign || !!pendingSplit;
   useEffect(() => {
-    if (!assign) return;
+    if (!dialogOpen) return;
     showView("app").catch(() => {});
     return () => {
       showView("browse").catch(() => {});
     };
-  }, [assign]);
+  }, [dialogOpen]);
+
+  // Leaving Browse hides the page view, which would break a running batch: stop it cleanly.
+  useEffect(() => {
+    batchRunning.current = !!batch && !batch.finished;
+  }, [batch]);
+  useEffect(
+    () => () => {
+      if (batchRunning.current) stopGrab().catch(() => {});
+    },
+    [],
+  );
 
   const doGrab = useCallback(async () => {
     setGrabbing(true);
@@ -162,6 +181,11 @@ export default function BrowsePage() {
           chapterNumber: done.chapter.number,
           paragraphs: done.result.paragraphs.length,
           novelTitle: done.novelTitle,
+        });
+      } else if (done.novelId !== null && done.splitParts) {
+        setPendingSplit({
+          done,
+          target: { novelId: done.novelId, novelTitle: done.novelTitle, prefix: null },
         });
       } else {
         setAssign(done);
@@ -188,22 +212,57 @@ export default function BrowsePage() {
       novelTitle = choice.title;
       prefix = choice.bookUrlPrefix;
     }
-    const chapter = await saveGrab(novelId, assign.result, prefix);
+    if (assign.splitParts) {
+      setPendingSplit({
+        done: assign,
+        target: { novelId, novelTitle: novelTitle || null, prefix },
+      });
+      setAssign(null);
+      return;
+    }
+    // Errors (garbled text) stay in the assign dialog.
+    const chapter = await saveGrab(novelId, assign.result, prefix, true);
     setAssign(null);
+    showSaved(assign, chapter, novelTitle || null);
+  }
+
+  function showSaved(done: GrabDone, chapter: { id: number; number: number }, novelTitle: string | null) {
     setToast({
       kind: "saved",
       chapterId: chapter.id,
       chapterNumber: chapter.number,
-      paragraphs: assign.result.paragraphs.length,
-      novelTitle: novelTitle || null,
+      paragraphs: done.result.paragraphs.length,
+      novelTitle,
     });
   }
 
-  async function doGrabNext(n: number) {
+  async function finishSave(
+    done: GrabDone,
+    novelId: number,
+    novelTitle: string | null,
+    prefix: string | null,
+    split: boolean,
+  ) {
+    try {
+      const chapter = await saveGrab(novelId, done.result, prefix, split);
+      showSaved(done, chapter, novelTitle);
+    } catch (e) {
+      setToast({ kind: "error", message: errorText(e, "Couldn't save the chapter.") });
+    }
+  }
+
+  async function onSplitChoice(split: boolean) {
+    const p = pendingSplit;
+    if (!p) return;
+    setPendingSplit(null);
+    await finishSave(p.done, p.target.novelId, p.target.novelTitle, p.target.prefix, split);
+  }
+
+  async function doGrabNext(n: number, split: boolean) {
     setToast(null);
     setBatch({ done: 0, total: n, finished: false });
     try {
-      await grabNext(n);
+      await grabNext(n, split);
     } catch (e) {
       setBatch(null);
       setToast({ kind: "error", message: errorText(e, "Couldn't start grabbing.") });
@@ -254,6 +313,15 @@ export default function BrowsePage() {
           sample={assign.result.paragraphs.slice(0, 20).join("\n")}
           onAssign={onAssign}
           onCancel={() => setAssign(null)}
+        />
+      )}
+
+      {pendingSplit && (
+        <SplitChapterDialog
+          chars={pendingSplit.done.charCount}
+          parts={pendingSplit.done.splitParts ?? 1}
+          onChoose={onSplitChoice}
+          onCancel={() => setPendingSplit(null)}
         />
       )}
     </main>

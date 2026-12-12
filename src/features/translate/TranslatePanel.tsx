@@ -14,6 +14,7 @@ import EngineCard from "./EngineCard";
 import { useTranslation } from "./useTranslation";
 import FormatToolbar from "./FormatToolbar";
 import { planDraft, prefillDraft } from "./draftPlan";
+import AddToGlossary, { usePanelSelection } from "./AddToGlossary";
 import { applyFormat, shortcutKind, type FormatKind } from "./format";
 
 export default function TranslatePanel({
@@ -41,6 +42,8 @@ export default function TranslatePanel({
   const [saving, setSaving] = useState(false);
   const [ask, setAsk] = useState<{ blocks: number; all: string } | null>(null);
   const { results, request, startError } = useTranslation();
+  const root = useRef<HTMLElement>(null);
+  const { picked, fromDraft } = usePanelSelection(root, box);
 
   useEffect(() => {
     let live = true;
@@ -183,6 +186,7 @@ export default function TranslatePanel({
 
   return (
     <aside
+      ref={root}
       aria-labelledby="panel-h"
       data-tour="translate-panel"
       className="w-[420px] max-w-[40vw] min-w-[300px] h-full overflow-y-auto shrink-0 box-border bg-[var(--tt-nav)] border-l border-[var(--tt-border)] p-[20px] flex flex-col gap-[16px]"
@@ -197,6 +201,7 @@ export default function TranslatePanel({
             {label}
           </h2>
         </div>
+        <AddToGlossary chapter={chapter} selected={selected} picked={picked} />
         <button
           type="button"
           onClick={onClose}
@@ -251,6 +256,7 @@ export default function TranslatePanel({
           setDraft(e.target.value);
           setAsk(null);
         }}
+        onSelect={fromDraft}
         onKeyDown={(e) => {
           const kind = shortcutKind(e);
           if (!kind) return;

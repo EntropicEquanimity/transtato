@@ -249,6 +249,10 @@ export function getGlossary(novelId: number | null): Promise<GlossaryInfo> {
 export function addGlossaryTerm(novelId: number | null, term: NewTerm): Promise<GlossaryTerm> {
   return invoke("add_glossary_term", { novelId, term });
 }
+/** Google's Chinese for `english`, only if it occurs in `sourceText`; null otherwise. Never rejects. */
+export function guessTermSource(english: string, sourceText: string): Promise<string | null> {
+  return invoke<string | null>("guess_term_source", { english, sourceText }).catch(() => null);
+}
 export function updateGlossaryTerm(id: number, term: NewTerm): Promise<GlossaryTerm> {
   return invoke("update_glossary_term", { id, term });
 }
@@ -261,6 +265,21 @@ export function setTermSwap(id: number, swap: SwapMode): Promise<GlossaryTerm> {
 /** `novelId: null` makes the term global. */
 export function moveGlossaryTerm(id: number, novelId: number | null): Promise<GlossaryTerm> {
   return invoke("move_glossary_term", { id, novelId });
+}
+/** Bulk actions: each runs in one transaction and resolves to the number of rows changed. */
+export function deleteGlossaryTerms(ids: number[]): Promise<number> {
+  return invoke("delete_glossary_terms", { ids });
+}
+/** Sets the category and/or swap on every listed term; leave a field null to keep it. */
+export function updateGlossaryTerms(
+  ids: number[],
+  changes: { category?: string | null; swap?: SwapMode | null },
+): Promise<number> {
+  return invoke("update_glossary_terms", { ids, category: changes.category ?? null, swap: changes.swap ?? null });
+}
+/** `novelId: null` makes the terms global. */
+export function moveGlossaryTerms(ids: number[], novelId: number | null): Promise<number> {
+  return invoke("move_glossary_terms", { ids, novelId });
 }
 export type GlossaryImportResult = {
   added: number;
@@ -414,6 +433,10 @@ export interface GrabDone {
   novelTitle: string | null;
   /** Set when the chapter was saved. */
   chapter: Chapter | null;
+  /** The chapter's length in characters. */
+  charCount: number;
+  /** Parts the chapter would split into, when it is over the split limit. Then it is not saved yet. */
+  splitParts: number | null;
 }
 export type BatchStopReason = "noNextUrl" | "garbled" | "loginWall" | "error" | "stopped";
 export interface BatchProgress {
@@ -502,12 +525,14 @@ export function grab(): Promise<GrabDone> {
 export function saveGrab(
   novelId: number,
   result: GrabResult,
-  bookUrlPrefix: string | null
+  bookUrlPrefix: string | null,
+  /** False keeps a long chapter whole instead of splitting it into parts. */
+  split = true
 ): Promise<Chapter> {
-  return invoke("save_grab", { novelId, result, bookUrlPrefix });
+  return invoke("save_grab", { novelId, result, bookUrlPrefix, split });
 }
-export function grabNext(n: number): Promise<void> {
-  return invoke("grab_next", { n });
+export function grabNext(n: number, split = true): Promise<void> {
+  return invoke("grab_next", { n, split });
 }
 export function stopGrab(): Promise<void> {
   return invoke("stop_grab");

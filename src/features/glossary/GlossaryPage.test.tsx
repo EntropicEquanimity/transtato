@@ -20,6 +20,9 @@ vi.mock("@/lib/ipc", () => ({
   deleteGlossaryTerm: vi.fn(),
   setTermSwap: vi.fn(),
   moveGlossaryTerm: vi.fn(),
+  deleteGlossaryTerms: vi.fn(),
+  updateGlossaryTerms: vi.fn(),
+  moveGlossaryTerms: vi.fn(),
 }));
 
 const term = (
@@ -228,23 +231,121 @@ describe("GlossaryPage", () => {
     expect(screen.getByText("林凡")).toBeInTheDocument();
   });
 
-  it("Make global moves a novel term to null", async () => {
+  it("the Applies to select moves a novel term to global", async () => {
     setup(info([term(2, "叶", "Ye")]));
     vi.mocked(ipc.moveGlossaryTerm).mockResolvedValue(globalTerm(2, "叶", "Ye"));
     await screen.findByText("叶");
-    await userEvent.click(screen.getByRole("button", { name: "Make global" }));
+    const sel = screen.getByLabelText("Applies to 叶");
+    expect(sel).toHaveValue("1");
+    expect(screen.queryByRole("button", { name: "Make global" })).not.toBeInTheDocument();
+    await userEvent.selectOptions(sel, "Global");
     expect(ipc.moveGlossaryTerm).toHaveBeenCalledWith(2, null);
   });
 
-  it("Move to… on a global term moves it into a novel", async () => {
+  it("the Applies to select on a global term moves it into a novel", async () => {
     setup(info([term(2, "叶", "Ye")]));
     await screen.findByText("叶");
     vi.mocked(ipc.getGlossary).mockResolvedValue(info([globalTerm(5, "轻功", "Qinggong")], [], null));
     await userEvent.selectOptions(screen.getByLabelText("Glossary for"), "All novels (global)");
     await screen.findByText("轻功");
+    expect(screen.getByLabelText("Applies to 轻功")).toHaveValue("global");
     vi.mocked(ipc.moveGlossaryTerm).mockResolvedValue(term(5, "轻功", "Qinggong"));
-    await userEvent.selectOptions(screen.getByLabelText("Move 轻功 to…"), "Book");
+    await userEvent.selectOptions(screen.getByLabelText("Applies to 轻功"), "Book");
     expect(ipc.moveGlossaryTerm).toHaveBeenCalledWith(5, 1);
+  });
+
+  it("explains global versus novel terms under the scope picker", async () => {
+    setup(info([term(1, "林凡", "Lin Fan")]));
+    expect(await screen.findByText(/Global terms apply to every novel\. When a novel has its own term/)).toBeInTheDocument();
+  });
+
+  it("the term form has a category dropdown with the built-ins, used categories and (none)", async () => {
+    setup(info([term(1, "林凡", "Lin Fan", { category: "Sect" })]));
+    await screen.findByText("林凡");
+    await userEvent.click(screen.getByRole("button", { name: "Add term" }));
+    const dlg = screen.getByRole("dialog");
+    const options = within(within(dlg).getByLabelText("Category")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual([
+      "(none)", "Character", "Location", "Organization", "Title/Rank", "Concept", "Object", "Monster",
+      "System Message", "Story Title", "Sect", "Add category…",
+    ]);
+    await userEvent.selectOptions(within(dlg).getByLabelText("Category"), "Title/Rank");
+    await userEvent.type(within(dlg).getByLabelText("Source"), "叶");
+    await userEvent.type(within(dlg).getByLabelText("English"), "Ye");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+    expect(ipc.addGlossaryTerm).toHaveBeenCalledWith(1, expect.objectContaining({ category: "Title/Rank" }));
+  });
+
+  it("Add category… saves a custom category and selects it", async () => {
+    setup(info([term(1, "林凡", "Lin Fan")]), { glossaryCategories: '["Sect"]' });
+    await screen.findByText("林凡");
+    await userEvent.click(screen.getByRole("button", { name: "Add term" }));
+    const dlg = screen.getByRole("dialog");
+    await vi.waitFor(() => expect(within(dlg).getByRole("option", { name: "Sect" })).toBeInTheDocument());
+    await userEvent.selectOptions(within(dlg).getByLabelText("Category"), "Add category…");
+    await userEvent.type(within(dlg).getByLabelText("New category"), "Technique");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Add" }));
+    expect(ipc.setSetting).toHaveBeenCalledWith("glossaryCategories", '["Sect","Technique"]');
+    expect(within(dlg).getByLabelText("Category")).toHaveValue("Technique");
+    expect(within(dlg).getByRole("option", { name: "Technique" })).toBeInTheDocument();
+  });
+
+  it("changing Applies to in the form moves an edited term", async () => {
+    setup(info([term(1, "林凡", "Lin Fan")]));
+    vi.mocked(ipc.updateGlossaryTerm).mockResolvedValue(term(1, "林凡", "Lin Fan"));
+    vi.mocked(ipc.moveGlossaryTerm).mockResolvedValue(globalTerm(1, "林凡", "Lin Fan"));
+    await screen.findByText("林凡");
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dlg = screen.getByRole("dialog");
+    expect(within(dlg).getByLabelText("Applies to")).toHaveValue("1");
+    await userEvent.selectOptions(within(dlg).getByLabelText("Applies to"), "All novels (global)");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+    expect(ipc.updateGlossaryTerm).toHaveBeenCalledWith(1, expect.objectContaining({ source: "林凡" }));
+    expect(ipc.moveGlossaryTerm).toHaveBeenCalledWith(1, null);
+  });
+
+  it("selecting rows shows the bulk bar; delete asks first", async () => {
+    setup(info([term(1, "林凡", "Lin Fan"), term(2, "叶", "Ye"), term(3, "青云宗", "Azure Sect")]));
+    vi.mocked(ipc.deleteGlossaryTerms).mockResolvedValue(2);
+    await screen.findByText("林凡");
+    expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Select 林凡"));
+    await userEvent.click(screen.getByLabelText("Select 叶"));
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+    const dlg = screen.getByRole("dialog");
+    expect(within(dlg).getByText("Delete 2 terms? This can't be undone.")).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Delete" }));
+    expect(ipc.deleteGlossaryTerms).toHaveBeenCalledWith([1, 2]);
+    await vi.waitFor(() => expect(screen.queryByText(/selected$/)).not.toBeInTheDocument());
+  });
+
+  it("the header checkbox selects only the rows shown, and Clear selection clears", async () => {
+    setup(info([term(1, "林凡", "Lin Fan"), term(2, "青云宗", "Azure Sect")]));
+    await screen.findByText("林凡");
+    await userEvent.type(screen.getByLabelText("Search terms"), "azure");
+    await userEvent.click(screen.getByLabelText("Select all"));
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+  });
+
+  it("bulk category, swap and scope call the bulk commands and clear the selection", async () => {
+    setup(info([term(1, "林凡", "Lin Fan"), term(2, "叶", "Ye")]));
+    vi.mocked(ipc.updateGlossaryTerms).mockResolvedValue(2);
+    vi.mocked(ipc.moveGlossaryTerms).mockResolvedValue(2);
+    await screen.findByText("林凡");
+    await userEvent.click(screen.getByLabelText("Select all"));
+    await userEvent.selectOptions(screen.getByLabelText("Set category for selected"), "Monster");
+    expect(ipc.updateGlossaryTerms).toHaveBeenCalledWith([1, 2], { category: "Monster" });
+    await vi.waitFor(() => expect(screen.queryByText(/selected$/)).not.toBeInTheDocument());
+    await userEvent.click(screen.getByLabelText("Select all"));
+    await userEvent.click(within(screen.getByRole("group", { name: "Swap selected" })).getByRole("button", { name: "Off" }));
+    expect(ipc.updateGlossaryTerms).toHaveBeenLastCalledWith([1, 2], { swap: "off" });
+    await vi.waitFor(() => expect(screen.queryByText(/selected$/)).not.toBeInTheDocument());
+    await userEvent.click(screen.getByLabelText("Select all"));
+    await userEvent.selectOptions(screen.getByLabelText("Applies to selected"), "All novels (global)");
+    expect(ipc.moveGlossaryTerms).toHaveBeenCalledWith([1, 2], null);
   });
 
   it("the swap switch reads and writes the glossarySwap setting", async () => {

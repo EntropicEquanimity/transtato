@@ -1,6 +1,6 @@
 use rusqlite_migration::M;
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 pub fn migrations() -> rusqlite_migration::Migrations<'static> {
     rusqlite_migration::Migrations::new(vec![
@@ -221,6 +221,27 @@ END;
                 }
             }
             tx.execute("UPDATE glossary_terms SET origin = 'local'", [])?;
+            Ok(())
+        }),
+        // Starter terms so a new user sees how the glossary works. Only into an empty glossary,
+        // so nobody's existing terms change.
+        M::up_with_hook("SELECT 1;", |tx: &rusqlite::Transaction| {
+            let any: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM glossary_terms)", [], |r| r.get(0))?;
+            if any {
+                return Ok(());
+            }
+            let starters: [(&str, &str, &str, &str, &str); 4] = [
+                ("师父", "Master", "[]", "Title/Rank", "Example term. Common words like this are never swapped automatically; AI engines still follow it."),
+                ("丹田", "dantian", "[]", "Concept", "Example term. Swapped into the Chinese before Google, Bing or DeepL translate it, so the English always matches."),
+                ("金丹", "Golden Core", "[\"Golden Elixir\"]", "Concept", "Example term. It has another option, so it isn't swapped until you pick one (set Swap to On)."),
+                ("灵石", "spirit stone", "[]", "Object", "Example term. Edit or delete these examples any time."),
+            ];
+            for (source, target, other, category, notes) in starters {
+                tx.execute(
+                    "INSERT INTO glossary_terms (novel_id, category, source, target, other_targets, notes, origin, swap)                      VALUES (NULL, ?1, ?2, ?3, ?4, ?5, 'local', 'auto')",
+                    rusqlite::params![category, source, target, other, notes],
+                )?;
+            }
             Ok(())
         }),
     ])
@@ -452,5 +473,32 @@ mod tests {
         assert_eq!(v(5), ("auto".into(), "local".into()));
         let sheet: i64 = conn.query_row("SELECT COUNT(*) FROM glossary_terms WHERE origin = 'sheet'", [], |r| r.get(0)).unwrap();
         assert_eq!(sheet, 0);
+    }
+
+    #[test]
+    fn migration_6_adds_starter_terms_only_to_an_empty_glossary() {
+        let mut fresh = Connection::open_in_memory().unwrap();
+        run_migrations(&mut fresh).unwrap();
+        let rows: Vec<(String, String, Option<i64>, String)> = fresh
+            .prepare("SELECT source, target, novel_id, swap FROM glossary_terms ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let sources: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+        assert_eq!(sources, ["师父", "丹田", "金丹", "灵石"]);
+        assert!(rows.iter().all(|r| r.2.is_none() && r.3 == "auto"));
+        let other: String =
+            fresh.query_row("SELECT other_targets FROM glossary_terms WHERE source = '金丹'", [], |r| r.get(0)).unwrap();
+        assert_eq!(other, "[\"Golden Elixir\"]");
+
+        let mut used = Connection::open_in_memory().unwrap();
+        migrations().to_version(&mut used, 5).unwrap();
+        used.execute("INSERT INTO glossary_terms (novel_id, source, target, origin) VALUES (NULL, '系统', 'System', 'local')", [])
+            .unwrap();
+        run_migrations(&mut used).unwrap();
+        let n: i64 = used.query_row("SELECT COUNT(*) FROM glossary_terms", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
     }
 }

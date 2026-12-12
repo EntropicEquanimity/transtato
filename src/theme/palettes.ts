@@ -26,6 +26,10 @@ export function applyTheme(name: ThemeName, el: HTMLElement = document.documentE
   const p = palettes[name];
   for (const [k, v] of Object.entries(p)) el.style.setProperty(`--tt-${k}`, v);
   el.dataset.theme = name;
+  // Native parts (select pop-ups, scrollbars) follow the palette's lightness.
+  const n = parseInt(p.bg.slice(1), 16);
+  const lum = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  el.style.colorScheme = lum < 128 ? "dark" : "light";
 }
 
 export type ButtonColorName = "blue" | "indigo" | "violet" | "pink" | "red" | "teal" | "green" | "slate";

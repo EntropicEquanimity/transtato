@@ -125,4 +125,46 @@ describe("LibraryPage", () => {
     setup();
     expect(await screen.findByText(/118 · Part 2/)).toBeInTheDocument();
   });
+
+  it("deletes the only chapter via its menu", async () => {
+    const user = userEvent.setup();
+    setup();
+    vi.mocked(ipc.listChapters).mockResolvedValue([chapters[0]]);
+    await user.click(await screen.findByRole("button", { name: "Ready" }));
+    await user.click(await screen.findByRole("button", { name: "Menu for chapter 11" }));
+    const menu = screen.getByRole("menu");
+    expect(menu.style.position).toBe("fixed");
+    await user.click(within(menu).getByRole("menuitem", { name: "Delete" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(ipc.deleteChapter).toHaveBeenCalledWith(11));
+  });
+
+  it("selects two chapters and deletes them without opening a row", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Select chapter 11" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select chapter 12" }));
+    expect(screen.queryByTestId("where")).not.toBeInTheDocument();
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    const bar = screen.getByText("2 selected").parentElement as HTMLElement;
+    await user.click(within(bar).getByRole("button", { name: "Delete" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Delete 2 chapters\?/)).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(ipc.deleteChapter).toHaveBeenCalledTimes(2));
+    expect(ipc.deleteChapter).toHaveBeenCalledWith(11);
+    expect(ipc.deleteChapter).toHaveBeenCalledWith(12);
+    await waitFor(() => expect(screen.queryByText("2 selected")).not.toBeInTheDocument());
+  });
+
+  it("select-all checks every row, clear selection and filter change reset it", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Select all chapters" }));
+    expect(screen.getByText("4 selected")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.queryByText("4 selected")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Select chapter 13" }));
+    await user.click(screen.getByRole("button", { name: "Ready" }));
+    await waitFor(() => expect(screen.queryByText("1 selected")).not.toBeInTheDocument());
+  });
 });

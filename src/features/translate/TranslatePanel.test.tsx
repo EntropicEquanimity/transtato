@@ -14,6 +14,10 @@ vi.mock("@/lib/ipc", () => ({
   onTranslation: vi.fn(),
   saveDrafts: vi.fn(),
   setChapterStatus: vi.fn(),
+  guessTermSource: vi.fn(),
+  listNovels: vi.fn(),
+  addGlossaryTerm: vi.fn(),
+  getGlossary: vi.fn(),
 }));
 
 const eng = (id: string, name: string, order: number, enabled = true): EngineInfo => ({
@@ -324,5 +328,59 @@ describe("TranslatePanel insert round trip", () => {
     await userEvent.click(insertBtn());
     await vi.waitFor(() => expect(ipc.saveDrafts).toHaveBeenCalled());
     for (const it of vi.mocked(ipc.saveDrafts).mock.calls[0][0]) expect(it.text).not.toMatch(/¶/);
+  });
+});
+
+describe("TranslatePanel add to glossary", () => {
+  const addBtn = () => screen.getByRole("button", { name: "Add to glossary" });
+
+  async function showOutput() {
+    setup([para(1)]);
+    await screen.findByText("Google Translate");
+    await emitAndFlush({ engineId: "google_free", paragraphId: 1, text: "Lin Fan left" });
+  }
+  function selectOutput() {
+    const out = document.querySelector("[data-engine-output]")!;
+    const range = document.createRange();
+    range.selectNodeContents(out);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    act(() => {
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+  }
+
+  beforeEach(() => {
+    vi.mocked(ipc.guessTermSource).mockResolvedValue("林凡");
+    vi.mocked(ipc.listNovels).mockResolvedValue([
+      { id: 1, titleSrc: "书", titleEn: "Book" } as never,
+    ]);
+    vi.mocked(ipc.addGlossaryTerm).mockResolvedValue({} as never);
+    vi.mocked(ipc.getGlossary).mockResolvedValue({ terms: [], globalTerms: [] } as never);
+  });
+
+  it("is disabled until some translation text is selected", async () => {
+    await showOutput();
+    expect(addBtn()).toBeDisabled();
+    expect(addBtn()).toHaveAttribute("title", "Select some of the translation first");
+    selectOutput();
+    expect(addBtn()).toBeEnabled();
+  });
+
+  it("opens prefilled with the English and the guessed Chinese, and saves to the novel", async () => {
+    await showOutput();
+    selectOutput();
+    await userEvent.click(addBtn());
+    expect(await screen.findByRole("heading", { name: "Add term" })).toBeInTheDocument();
+    expect(ipc.guessTermSource).toHaveBeenCalledWith("Lin Fan left", "src 1");
+    expect(screen.getByLabelText("Source")).toHaveValue("林凡");
+    expect(screen.getByLabelText("English")).toHaveValue("Lin Fan left");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(ipc.addGlossaryTerm).toHaveBeenCalled());
+    const [scope, term] = vi.mocked(ipc.addGlossaryTerm).mock.calls[0];
+    expect(scope).toBe(1);
+    expect(term).toMatchObject({ source: "林凡", target: "Lin Fan left" });
+    expect(await screen.findByText("Added to glossary", { selector: "span[aria-hidden]" })).toBeInTheDocument();
   });
 });

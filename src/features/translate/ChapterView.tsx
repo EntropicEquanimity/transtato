@@ -252,6 +252,7 @@ export default function ChapterView({
   const narration = useNarration();
   const draftNarration = useDraftNarration();
   const [intro, setIntro] = useState(false);
+  const [voiceNoticeClosed, setVoiceNoticeClosed] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
     count: paragraphs.length,
@@ -306,6 +307,7 @@ export default function ChapterView({
 
   function closeIntro() {
     setIntro(false);
+    setVoiceNoticeClosed(true);
     void setSetting("narrationIntroSeen", true).catch(() => {});
   }
 
@@ -342,7 +344,7 @@ export default function ChapterView({
           Windows has no English voice. Add one in Windows Settings → Time & Language → Speech.
         </p>
       )}
-      {(intro || narration.missingVoice) && (
+      {(intro || (narration.missingVoice && !voiceNoticeClosed)) && (
         <NarrationIntro lang={sourceLang} missingVoice={narration.missingVoice} onClose={closeIntro} />
       )}
       <article
