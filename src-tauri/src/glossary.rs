@@ -1005,7 +1005,10 @@ fn merge_into(row: &mut Row, t: &ParsedTerm) {
             row.aliases.push(s.clone());
         }
     }
-    row.category = merge_text(&row.category, &t.category);
+    // One category per term: keep the one it has, fill it only when empty.
+    if row.category.is_empty() {
+        row.category = t.category.clone();
+    }
     row.notes = merge_text(&row.notes, &t.notes);
     row.details = merge_text(&row.details, &t.details);
     row.chapters = merge_text(&row.chapters, &t.chapters);
@@ -2011,6 +2014,17 @@ mod tests {
         let t = term_of(&c, Some(1), "钦天监");
         assert_eq!((t.target.as_str(), t.other_targets.clone()), ("Celestial Bureau", vec!["Qintian Prison".to_string()]));
         assert!(!t.swaps_now, "a term with several English options isn't swapped automatically");
+    }
+
+    #[test]
+    fn a_term_keeps_one_category_on_merge() {
+        let mut c = db_with_novels();
+        imp(&mut c, Some(1), &format!("{STANDARD}Character,林凡,Lin Fan,,,,,,"));
+        imp(&mut c, Some(1), &format!("{STANDARD}Concept,林凡,Lin Fan,,,,,,"));
+        assert_eq!(term_of(&c, Some(1), "林凡").category, "Character");
+        imp(&mut c, Some(1), &format!("{STANDARD},李甲,Li Jia,,,,,,"));
+        imp(&mut c, Some(1), &format!("{STANDARD}Character,李甲,Li Jia,,,,,,"));
+        assert_eq!(term_of(&c, Some(1), "李甲").category, "Character");
     }
 
     #[test]
