@@ -64,7 +64,8 @@ fn parse_version(s: &str) -> Option<semver::Version> {
 
 /// Which `latest.json` to ask. Stable is the fixed "latest" URL; beta is the newest
 /// non-draft release (prereleases included) that has a `latest.json` asset.
-/// `releases` is in the GitHub API order (newest first).
+/// "Newest" is by version number: the GitHub API order is not newest first
+/// (it listed beta.9 before beta.10).
 pub fn choose_endpoint(beta: bool, releases: &[GhRelease]) -> Option<Url> {
     if !beta {
         // GitHub's /releases/latest skips pre-releases: with no stable release yet there is nothing to offer.
@@ -74,8 +75,13 @@ pub fn choose_endpoint(beta: bool, releases: &[GhRelease]) -> Option<Url> {
     releases
         .iter()
         .filter(|r| !r.draft)
-        .find_map(|r| r.assets.iter().find(|a| a.name == "latest.json"))
-        .and_then(|a| Url::parse(&a.browser_download_url).ok())
+        .filter_map(|r| {
+            let v = parse_version(&r.tag_name)?;
+            let asset = r.assets.iter().find(|a| a.name == "latest.json")?;
+            Some((v, asset))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .and_then(|(_, a)| Url::parse(&a.browser_download_url).ok())
 }
 
 pub fn is_skipped(version: &str, skipped: &[String]) -> bool {
@@ -417,6 +423,18 @@ mod tests {
         let url = choose_endpoint(true, &rels).unwrap();
         assert_eq!(url.as_str(), "https://example.test/v0.2.0-beta.2/latest.json");
         assert!(choose_endpoint(true, &[]).is_none());
+    }
+
+    #[test]
+    fn choose_endpoint_beta_goes_by_version_not_list_order() {
+        // GitHub listed beta.9 before beta.10.
+        let rels = vec![
+            rel("v0.1.0-beta.9", false, &["latest.json"]),
+            rel("v0.1.0-beta.10", false, &["latest.json"]),
+            rel("v0.1.0-beta.8", false, &["latest.json"]),
+        ];
+        let url = choose_endpoint(true, &rels).unwrap();
+        assert_eq!(url.as_str(), "https://example.test/v0.1.0-beta.10/latest.json");
     }
 
     #[test]
