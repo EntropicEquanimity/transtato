@@ -11,7 +11,7 @@ const DEFAULT_BASE: &str = "https://generativelanguage.googleapis.com";
 /// Default model. Google retires and renames models; check Google's current model
 /// list (ai.google.dev/gemini-api/docs/models) before each release. Users can also
 /// override it in Settings.
-pub const DEFAULT_MODEL: &str = "gemini-2.5-flash";
+pub const DEFAULT_MODEL: &str = "gemini-3.8-flash";
 
 pub struct Gemini;
 

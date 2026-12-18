@@ -48,7 +48,7 @@ export const engineGuides: Record<string, EngineGuide> = {
       "Paste it below, press Test key, then Save and turn on.",
     ],
     fields: ["key", "model"],
-    defaults: { model: "gemini-2.5-flash" },
+    defaults: { model: "gemini-3.8-flash" },
   },
   google_cloud: {
     cost: "First 500,000 characters a month are free; after that it is billed per character.",
@@ -91,7 +91,7 @@ export const engineGuides: Record<string, EngineGuide> = {
       "Paste it below, press Test key, then Save and turn on.",
     ],
     fields: ["key", "model"],
-    defaults: { model: "gpt-4o-mini" },
+    defaults: { model: "gpt-6-luna" },
   },
   deepseek: {
     cost: "Pay as you go, and usually very cheap.",
@@ -102,7 +102,7 @@ export const engineGuides: Record<string, EngineGuide> = {
       "Paste it below, press Test key, then Save and turn on.",
     ],
     fields: ["key", "model"],
-    defaults: { model: "deepseek-chat" },
+    defaults: { model: "deepseek-flash" },
   },
   openrouter: {
     cost: "Pay as you go, with some free models. One key reaches many AI models.",
