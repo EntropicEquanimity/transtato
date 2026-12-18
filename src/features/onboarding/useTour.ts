@@ -18,7 +18,8 @@ async function resolveRoute(route: string, path: string): Promise<string> {
   if (route !== "/translate" || onRoute(path, "/translate")) return route;
   try {
     const rows = await listChapters();
-    return rows.length > 0 ? `/translate/${rows[0].id}` : route;
+    const row = rows.find((r) => r.kind === "chapter") ?? rows[0];
+    return row ? `/translate/${row.id}` : route;
   } catch {
     return route;
   }

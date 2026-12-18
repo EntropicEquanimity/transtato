@@ -12,6 +12,8 @@ vi.mock("@/lib/ipc", () => ({
   updateNovel: vi.fn(),
   deleteNovel: vi.fn(),
   deleteChapter: vi.fn(),
+  saveSummary: vi.fn(),
+  getSummary: vi.fn(),
 }));
 
 const novels: NovelSummary[] = [
@@ -19,7 +21,7 @@ const novels: NovelSummary[] = [
 ];
 const mk = (id: number, status: ChapterStatus): ChapterRow => ({
   id, novelId: 1, number: id, titleSrc: "章", titleEn: `Title ${id}`, url: null,
-  status, rawVersion: 1, updatedAt: "2026-12-10T10:00:00", part: null, novelTitle: "The Soundless Way",
+  status, rawVersion: 1, updatedAt: "2026-12-10T10:00:00", part: null, kind: "chapter", novelTitle: "The Soundless Way",
 });
 const chapters = [
   mk(11, "ready"),
@@ -40,6 +42,7 @@ function setup() {
   vi.mocked(ipc.createNovel).mockResolvedValue({ ...novels[0], id: 2 });
   vi.mocked(ipc.deleteNovel).mockResolvedValue(undefined);
   vi.mocked(ipc.deleteChapter).mockResolvedValue(undefined);
+  vi.mocked(ipc.getSummary).mockResolvedValue(null);
   render(
     <MemoryRouter initialEntries={["/library"]}>
       <Routes>
@@ -166,5 +169,39 @@ describe("LibraryPage", () => {
     await user.click(screen.getByRole("checkbox", { name: "Select chapter 13" }));
     await user.click(screen.getByRole("button", { name: "Ready" }));
     await waitFor(() => expect(screen.queryByText("1 selected")).not.toBeInTheDocument());
+  });
+
+  it("shows Add summary for a selected novel without one and Edit summary text with one", async () => {
+    const user = userEvent.setup();
+    setup();
+    expect(screen.queryByRole("button", { name: "Add summary" })).not.toBeInTheDocument();
+    await user.click(await screen.findByText("The Soundless Way", { selector: "span" }));
+    expect(await screen.findByRole("button", { name: "Add summary" })).toBeInTheDocument();
+  });
+
+  it("a summary row reads Summary and has summary labels", async () => {
+    const user = userEvent.setup();
+    setup();
+    vi.mocked(ipc.listChapters).mockResolvedValue([
+      { ...mk(50, "raw"), number: 0, titleEn: "", titleSrc: "", kind: "summary" },
+    ]);
+    vi.mocked(ipc.getSummary).mockResolvedValue({ ...mk(50, "raw"), number: 0, kind: "summary" });
+    await user.click(await screen.findByText("The Soundless Way", { selector: "span" }));
+    expect(await screen.findByRole("checkbox", { name: "Select summary" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit summary text" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Menu for summary" })).toBeInTheDocument();
+    expect(screen.getByText("Summary")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Menu for summary" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(screen.getByText("Delete the summary page? Daily backups can bring it back.")).toBeInTheDocument();
+  });
+
+  it("button reads Edit summary text even when the listed rows hide the summary", async () => {
+    const user = userEvent.setup();
+    setup();
+    vi.mocked(ipc.getSummary).mockResolvedValue({ ...mk(50, "raw"), number: 0, kind: "summary" });
+    await user.click(await screen.findByText("The Soundless Way", { selector: "span" }));
+    expect(await screen.findByRole("button", { name: "Edit summary text" })).toBeInTheDocument();
+    expect(ipc.getSummary).toHaveBeenCalledWith(1);
   });
 });

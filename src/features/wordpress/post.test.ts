@@ -8,7 +8,7 @@ const novel = {
 } as unknown as Novel;
 const chapter: Chapter = {
   id: 1, novelId: 1, number: 118, titleSrc: "", titleEn: "Parents' Extra Chapter", url: null,
-  status: "raw", rawVersion: 1, updatedAt: "", part: 1,
+  status: "raw", rawVersion: 1, updatedAt: "", part: 1, kind: "chapter",
 };
 const para = (draft: string | null, idx = 0): Paragraph => ({
   id: idx, chapterId: 1, rawVersion: 1, idx, text: "x", draft, staleDraft: false,
@@ -48,5 +48,26 @@ describe("buildPostPlan", () => {
   it("content skips empty drafts", () => {
     const p = buildPostPlan(novel, chapter, [para("One", 0), para(null, 1), para("  ", 2), para("Two", 3)]);
     expect(p.content).toBe("One\n\nTwo");
+  });
+
+  describe("summary", () => {
+    const summary: Chapter = { ...chapter, number: 0, part: null, titleEn: "", kind: "summary" };
+    it("title and slug have no chapter number", () => {
+      const p = buildPostPlan(novel, summary, [para("Hello")]);
+      expect(p.title).toBe("Summary");
+      expect(p.slug).toBe("tcsay-summary");
+      expect(p.chapterNumber).toBeNull();
+      expect(p.chapterPart).toBeNull();
+      expect(p.content).toBe("Hello");
+    });
+    it("uses the English title when set", () => {
+      expect(buildPostPlan(novel, { ...summary, titleEn: "The story" }, []).title).toBe("Summary: The story");
+    });
+    it("still notes a missing acronym and category", () => {
+      const p = buildPostPlan({ ...novel, acronym: "", wpCategory: "" }, summary, []);
+      expect(p.slug).toBeNull();
+      expect(p.notes).toContain("Set the novel's acronym to fill in the slug.");
+      expect(p.notes).toContain("Set the novel's WordPress category to fill it in.");
+    });
   });
 });

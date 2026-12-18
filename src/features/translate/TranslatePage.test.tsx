@@ -24,7 +24,7 @@ vi.mock("@/lib/ipc", () => ({
 
 const chapter: Chapter = {
   id: 7, novelId: 1, number: 7, titleSrc: "第七章", titleEn: "Seven", url: null,
-  status: "raw", rawVersion: 1, updatedAt: "", part: null,
+  status: "raw", rawVersion: 1, updatedAt: "", part: null, kind: "chapter",
 };
 
 function setup(settings: Record<string, unknown>, path = "/translate") {
@@ -65,6 +65,26 @@ describe("TranslatePage reopen", () => {
     setup({ lastChapterId: 7, reopenLastChapter: false });
     expect(await screen.findByText(/Pick a chapter to translate/)).toBeInTheDocument();
     expect(ipc.getChapter).not.toHaveBeenCalled();
+  });
+});
+
+describe("TranslatePage summary", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("heading reads Summary", async () => {
+    vi.mocked(ipc.getChapter).mockResolvedValue({
+      chapter: { ...chapter, number: 0, kind: "summary" },
+      paragraphs: [],
+    });
+    setup({}, "/translate/7");
+    expect(await screen.findByRole("heading", { level: 1, name: "Summary" })).toBeInTheDocument();
+  });
+
+  it("a normal chapter still has number and part inputs", async () => {
+    vi.mocked(ipc.getChapter).mockResolvedValue({ chapter, paragraphs: [] });
+    setup({}, "/translate/7");
+    expect(await screen.findByLabelText("Chapter number")).toBeInTheDocument();
+    expect(screen.getByLabelText("Part")).toBeInTheDocument();
   });
 });
 

@@ -8,7 +8,7 @@ vi.mock("@/lib/ipc", () => ({ updateChapterMeta: vi.fn(), getSetting: vi.fn().mo
 
 const chap: Chapter = {
   id: 1, novelId: 1, number: 5, titleSrc: "第五章", titleEn: "Five", url: null,
-  status: "raw", rawVersion: 1, updatedAt: "", part: null,
+  status: "raw", rawVersion: 1, updatedAt: "", part: null, kind: "chapter",
 };
 const mk = (i: number, extra: Partial<Paragraph> = {}): Paragraph => ({
   id: i + 1, chapterId: 1, rawVersion: 1, idx: i, text: `Paragraph ${i}`, draft: null, staleDraft: false, ...extra,
@@ -65,6 +65,18 @@ describe("ChapterView", () => {
     expect(screen.getByLabelText("English title")).toHaveValue("Five");
     expect(screen.getByLabelText("Chapter number")).toHaveValue(5);
     expect(screen.getByLabelText("Part")).toHaveValue(null);
+  });
+
+  it("a summary shows a Summary label and no number or part inputs", () => {
+    render(
+      <div style={{ height: 700 }}>
+        <ChapterView chapter={{ ...chap, number: 0, kind: "summary" }} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts showRaws sourceLang="zh" onSelect={() => {}} />
+      </div>
+    );
+    expect(screen.queryByLabelText("Chapter number")).toBeNull();
+    expect(screen.queryByLabelText("Part")).toBeNull();
+    expect(screen.getByTestId("title-row")).toHaveTextContent("Summary");
+    expect(screen.getByLabelText("English title")).toBeInTheDocument();
   });
 
   it("editing English title saves on blur", async () => {

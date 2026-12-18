@@ -45,7 +45,7 @@ const eng = (id: string, name: string, order: number): EngineInfo => ({
 const detail: ChapterDetail = {
   chapter: {
     id: 1, novelId: 1, number: 1, titleSrc: "Invented", titleEn: "One", url: null,
-    status: "raw", rawVersion: 1, updatedAt: "", part: null,
+    status: "raw", rawVersion: 1, updatedAt: "", part: null, kind: "chapter",
   },
   paragraphs: [
     { id: 1, chapterId: 1, rawVersion: 1, idx: 0, text: "First invented paragraph", draft: null, staleDraft: false },

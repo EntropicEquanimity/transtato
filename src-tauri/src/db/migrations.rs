@@ -1,6 +1,6 @@
 use rusqlite_migration::M;
 
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 pub fn migrations() -> rusqlite_migration::Migrations<'static> {
     rusqlite_migration::Migrations::new(vec![
@@ -244,6 +244,17 @@ END;
             }
             Ok(())
         }),
+        // A chapter row can be the novel's one summary page (kind = 'summary', number 0). The
+        // number/part index only covers real chapters, so a chapter 0 can sit next to it.
+        M::up(
+            r#"
+ALTER TABLE chapters ADD COLUMN kind TEXT NOT NULL DEFAULT 'chapter';
+DROP INDEX chapters_novel_number_part;
+CREATE UNIQUE INDEX chapters_novel_number_part ON chapters(novel_id, number, COALESCE(part, 0)) WHERE kind = 'chapter';
+CREATE UNIQUE INDEX chapters_one_summary ON chapters(novel_id) WHERE kind = 'summary';
+"#,
+        )
+        .foreign_key_check(),
     ])
 }
 
@@ -500,5 +511,54 @@ mod tests {
         run_migrations(&mut used).unwrap();
         let n: i64 = used.query_row("SELECT COUNT(*) FROM glossary_terms", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn migration_7_adds_kind_and_keeps_chapters() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrations().to_version(&mut conn, 6).unwrap();
+        conn.execute_batch(
+            "INSERT INTO novels (id, title_src, source_lang) VALUES (1, 'N', 'zh');
+             INSERT INTO chapters (id, novel_id, number, title_src, raw_version) VALUES (7, 1, 3, 'T', 1);
+             INSERT INTO chapters (id, novel_id, number, part, title_src, raw_version) VALUES (8, 1, 4, 2, 'U', 1);
+             INSERT INTO paragraphs (id, chapter_id, raw_version, idx, text) VALUES (11, 7, 1, 0, 'p');
+             INSERT INTO drafts (paragraph_id, text) VALUES (11, 'draft');",
+        )
+        .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let rows: Vec<(i64, i32, Option<i32>, String)> = conn
+            .prepare("SELECT id, number, part, kind FROM chapters ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![(7, 3, None, "chapter".to_string()), (8, 4, Some(2), "chapter".to_string())]
+        );
+        let d: String = conn.query_row("SELECT text FROM drafts WHERE paragraph_id = 11", [], |r| r.get(0)).unwrap();
+        assert_eq!(d, "draft");
+        let bad: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
+        assert_eq!(bad, 0);
+    }
+
+    #[test]
+    fn migration_7_allows_chapter_zero_next_to_one_summary() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn).unwrap();
+        conn.execute("INSERT INTO novels (id, title_src, source_lang) VALUES (1, 'N', 'zh')", []).unwrap();
+        let ins = |kind: &str, part: Option<i32>| {
+            conn.execute(
+                "INSERT INTO chapters (novel_id, number, part, kind) VALUES (1, 0, ?1, ?2)",
+                rusqlite::params![part, kind],
+            )
+        };
+        assert!(ins("chapter", None).is_ok());
+        assert!(ins("summary", None).is_ok());
+        assert!(ins("summary", None).is_err());
+        assert!(ins("chapter", None).is_err());
+        assert!(ins("chapter", Some(1)).is_ok());
     }
 }

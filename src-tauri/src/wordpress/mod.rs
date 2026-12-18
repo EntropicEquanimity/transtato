@@ -68,7 +68,8 @@ pub struct PostPlan {
     pub category: Option<String>,
     pub tags: Vec<String>,
     pub chapter_type: String,
-    pub chapter_number: i64,
+    /// None for a summary, which has no chapter number.
+    pub chapter_number: Option<i64>,
     pub chapter_part: Option<i64>,
     pub content: String,
     pub notes: Vec<String>,
@@ -444,7 +445,7 @@ mod tests {
             category: Some("TC".into()),
             tags: vec!["a".into()],
             chapter_type: "Chapter".into(),
-            chapter_number: 5,
+            chapter_number: Some(5),
             chapter_part: None,
             content: content.into(),
             notes: vec![],
@@ -512,6 +513,15 @@ mod tests {
         let mut p = plan("x");
         p.mode = PostMode::DraftOpen;
         assert!(build_script(&p).unwrap().contains("\"saveDraft\":true"));
+    }
+
+    #[test]
+    fn plan_accepts_a_null_chapter_number() {
+        let s = r#"{"title":"Summary","slug":null,"category":null,"tags":[],"chapterType":"Chapter",
+            "chapterNumber":null,"chapterPart":null,"content":"","notes":[]}"#;
+        let p: PostPlan = serde_json::from_str(s).unwrap();
+        assert_eq!(p.chapter_number, None);
+        assert!(build_script(&p).unwrap().contains("\"chapterNumber\":null"));
     }
 
     #[test]

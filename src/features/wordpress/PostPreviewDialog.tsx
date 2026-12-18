@@ -24,7 +24,7 @@ export default function PostPreviewDialog({
   const [category, setCategory] = useState(plan.category ?? "");
   const [tags, setTags] = useState(plan.tags.join(", "));
   const [chapterType, setChapterType] = useState(plan.chapterType);
-  const [number, setNumber] = useState(String(plan.chapterNumber));
+  const [number, setNumber] = useState(plan.chapterNumber === null ? "" : String(plan.chapterNumber));
   const [part, setPart] = useState(plan.chapterPart === null ? "" : String(plan.chapterPart));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,8 +90,8 @@ export default function PostPreviewDialog({
       category: category.trim() || null,
       tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       chapterType: chapterType.trim(),
-      chapterNumber: Number.isFinite(n) ? n : plan.chapterNumber,
-      chapterPart: p !== null && Number.isFinite(p) && p >= 1 ? p : null,
+      chapterNumber: plan.chapterNumber === null ? null : Number.isFinite(n) ? n : plan.chapterNumber,
+      chapterPart: plan.chapterNumber !== null && p !== null && Number.isFinite(p) && p >= 1 ? p : null,
       mode,
     };
     setNotice(null);
@@ -142,16 +142,20 @@ export default function PostPreviewDialog({
         <input className={inputClass} value={tags} onChange={(e) => setTags(e.target.value)} />
         <span className={hintClass}>Separate tags with commas.</span>
       </Field>
-      <div className="grid grid-cols-3 gap-[10px]">
+      <div className={`grid gap-[10px] ${plan.chapterNumber === null ? "grid-cols-1" : "grid-cols-3"}`}>
         <Field label="Chapter type" className={label}>
           <input className={inputClass} value={chapterType} onChange={(e) => setChapterType(e.target.value)} />
         </Field>
-        <Field label="Chapter number" className={label}>
-          <input className={inputClass} value={number} onChange={(e) => setNumber(e.target.value)} />
-        </Field>
-        <Field label="Chapter part" className={label}>
-          <input className={inputClass} value={part} onChange={(e) => setPart(e.target.value)} />
-        </Field>
+        {plan.chapterNumber !== null && (
+          <>
+            <Field label="Chapter number" className={label}>
+              <input className={inputClass} value={number} onChange={(e) => setNumber(e.target.value)} />
+            </Field>
+            <Field label="Chapter part" className={label}>
+              <input className={inputClass} value={part} onChange={(e) => setPart(e.target.value)} />
+            </Field>
+          </>
+        )}
       </div>
       {plan.notes.length > 0 && (
         <ul className="list-disc pl-[18px] text-[13px] text-[var(--tt-muted)]">

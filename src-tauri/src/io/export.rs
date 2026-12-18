@@ -44,6 +44,7 @@ pub struct Variant {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportDoc {
     pub number: i32,
+    pub kind: library::ChapterKind,
     pub title: String,
     pub variants: Vec<Variant>,
 }
@@ -98,7 +99,7 @@ pub fn load_export_doc(conn: &Connection, registry: &Registry, chapter_id: i64) 
         let name = registry.get(&engine).map(|e| e.display_name().to_string()).unwrap_or(engine);
         variants.push(Variant { file_label: name.clone(), heading: name, paragraphs });
     }
-    Ok(ExportDoc { number: ch.number, title, variants })
+    Ok(ExportDoc { number: ch.number, kind: ch.kind, title, variants })
 }
 
 fn write_docx(path: &Path, items: &[(String, bool)]) -> AppResult<()> {
@@ -128,7 +129,11 @@ pub fn write_export(
     dir: &Path,
 ) -> AppResult<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
-    let base = format!("Ch{} - {}", doc.number, doc.title);
+    let base = match doc.kind {
+        library::ChapterKind::Summary if doc.title.is_empty() => "Summary".to_string(),
+        library::ChapterKind::Summary => format!("Summary - {}", doc.title),
+        library::ChapterKind::Chapter => format!("Ch{} - {}", doc.number, doc.title),
+    };
     let ext = format.ext();
     let mut written = Vec::new();
     match mode {
@@ -295,6 +300,7 @@ mod tests {
         assert_eq!(sanitize_filename("a<b>:c\"d/e\\f|g?h*"), "a_b__c_d_e_f_g_h_");
         let doc = ExportDoc {
             number: 1,
+            kind: library::ChapterKind::Chapter,
             title: "Who? Me.".into(),
             variants: vec![Variant { file_label: "raw".into(), heading: "Raw".into(), paragraphs: vec!["x".into()] }],
         };
@@ -303,6 +309,31 @@ mod tests {
         let stem = paths[0].file_stem().unwrap().to_string_lossy().into_owned();
         assert!(!stem.contains('?'));
         assert!(!stem.ends_with('.'));
+    }
+
+    #[test]
+    fn summary_export_file_is_named_summary() {
+        let db = Db::open_in_memory().unwrap();
+        let (doc_s, doc_c) = db
+            .with(|c| {
+                let id = fixture(c);
+                let novel_id = library::get_chapter(c, id)?.chapter.novel_id;
+                let s = library::save_summary(c, novel_id, "简介", &["内容".into()])?;
+                Ok((load_export_doc(c, &reg(), s.id)?, load_export_doc(c, &reg(), id)?))
+            })
+            .unwrap();
+        assert_eq!(doc_s.kind, library::ChapterKind::Summary);
+        let dir = tempfile::tempdir().unwrap();
+        let paths = write_export(&doc_s, ExportMode::OneFile, ExportFormat::Txt, dir.path()).unwrap();
+        let name = paths[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("Summary"), "{name}");
+        assert!(!name.contains("Ch0"), "{name}");
+        let mut empty = doc_s.clone();
+        empty.title = String::new();
+        let p = write_export(&empty, ExportMode::OneFile, ExportFormat::Txt, dir.path()).unwrap();
+        assert_eq!(p[0].file_name().unwrap().to_string_lossy(), "Summary.txt");
+        let p = write_export(&doc_c, ExportMode::OneFile, ExportFormat::Txt, dir.path()).unwrap();
+        assert!(p[0].file_name().unwrap().to_string_lossy().starts_with("Ch3 - "));
     }
 
     #[test]

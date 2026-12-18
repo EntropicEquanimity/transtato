@@ -3,6 +3,7 @@ import {
   createNovel,
   deleteChapter,
   deleteNovel,
+  getSummary,
   listChapters,
   listNovels,
   updateNovel,
@@ -17,6 +18,7 @@ import AddNovelDialog from "./AddNovelDialog";
 import ConfirmDialog from "./ConfirmDialog";
 import EditNovelDialog from "./EditNovelDialog";
 import ChapterTable, { chapterStatuses, statusLabels } from "./ChapterTable";
+import AddSummaryDialog from "./AddSummaryDialog";
 import ImportDialog from "./ImportDialog";
 import NovelCard from "./NovelCard";
 
@@ -35,6 +37,8 @@ export default function LibraryPage() {
   const [deletingChapter, setDeletingChapter] = useState<ChapterRow | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [deletingMany, setDeletingMany] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [hasSummary, setHasSummary] = useState(false);
 
   const loadNovels = useCallback(async () => {
     try {
@@ -62,6 +66,23 @@ export default function LibraryPage() {
       live = false;
     };
   }, [filter, selected, reload]);
+
+  useEffect(() => {
+    setHasSummary(false);
+    if (selected === null) return;
+    let live = true;
+    (async () => {
+      try {
+        const s = await getSummary(selected);
+        if (live) setHasSummary(s !== null);
+      } catch {
+        if (live) setHasSummary(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [selected, reload]);
 
   useEffect(() => {
     setChecked(new Set());
@@ -191,6 +212,15 @@ export default function LibraryPage() {
               All novels
             </button>
           )}
+          {selected !== null && (
+            <button
+              type="button"
+              onClick={() => setSummaryOpen(true)}
+              className="px-[12px] py-[6px] rounded-full text-[12px] border border-[var(--tt-border)] text-[var(--tt-text)]"
+            >
+              {hasSummary ? "Edit summary text" : "Add summary"}
+            </button>
+          )}
           {filters.map((f) => {
             const on = f === filter;
             return (
@@ -260,7 +290,11 @@ export default function LibraryPage() {
       )}
       {deletingChapter && (
         <ConfirmDialog
-          message={`Delete chapter ${deletingChapter.number}${deletingChapter.part != null ? ` · Part ${deletingChapter.part}` : ""}? Daily backups can bring it back.`}
+          message={
+            deletingChapter.kind === "summary"
+              ? "Delete the summary page? Daily backups can bring it back."
+              : `Delete chapter ${deletingChapter.number}${deletingChapter.part != null ? ` · Part ${deletingChapter.part}` : ""}? Daily backups can bring it back.`
+          }
           onConfirm={() => void confirmDeleteChapter()}
           onCancel={() => setDeletingChapter(null)}
         />
@@ -270,6 +304,18 @@ export default function LibraryPage() {
           message={`Delete ${checked.size} chapter${checked.size === 1 ? "" : "s"}? Daily backups can bring them back.`}
           onConfirm={() => void confirmDeleteMany()}
           onCancel={() => setDeletingMany(false)}
+        />
+      )}
+      {summaryOpen && selected !== null && (
+        <AddSummaryDialog
+          novelId={selected}
+          hasSummary={hasSummary}
+          onCancel={() => setSummaryOpen(false)}
+          onDone={() => {
+            setSummaryOpen(false);
+            setReload((r) => r + 1);
+            void loadNovels();
+          }}
         />
       )}
       {adding && <AddNovelDialog onSave={save} onCancel={() => setAdding(false)} />}
