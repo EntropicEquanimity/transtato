@@ -147,6 +147,12 @@ pub fn load(root: &Path, stem: &str) -> Result<Results, String> {
     serde_json::from_str(&text).map_err(|e| format!("bench/results/{stem}.json is not valid: {e}"))
 }
 
+/// Two decimals under a second, where one would round a real time to nothing.
+fn seconds(ms: u64) -> String {
+    let digits = if ms < 1000 { 2 } else { 1 };
+    format!("{:.digits$} s", ms as f64 / 1000.0)
+}
+
 pub fn markdown(r: &Results) -> String {
     let mut line = format!("Measured {}: {} passages ({} characters)", r.date, r.passages.count, r.passages.chars);
     match &r.judge {
@@ -187,7 +193,7 @@ pub fn markdown(r: &Results) -> String {
             score(|q| q.accuracy),
             score(|q| q.fluency),
             score(|q| q.consistency),
-            e.latency_ms.as_ref().map(|l| format!("{:.1} s", l.median as f64 / 1000.0)).unwrap_or_else(na),
+            e.latency_ms.as_ref().map(|l| seconds(l.median)).unwrap_or_else(na),
             e.cost_usd.map(|c| format!("{c:.4}")).unwrap_or_else(na),
         ];
         out.push_str(&format!("| {} |\n", cells.map(|c| c.replace('|', "\\|")).join(" | ")));
