@@ -86,33 +86,33 @@ function TitleRow({
           <span className="text-[13px] font-semibold text-[var(--tt-muted)]">Summary</span>
         ) : (
           <>
-        <label className="flex items-center gap-[6px] text-[13px] text-[var(--tt-muted)]">
-          Chapter
-          <input
-            type="number"
-            min={0}
-            aria-label="Chapter number"
-            value={number}
-            onChange={(e) => setDraft((d) => ({ ...d, number: e.target.value }))}
-            onBlur={saveNumber}
-            onKeyDown={onEnter}
-            className={`${field} w-[80px]`}
-          />
-        </label>
-        <label className="flex items-center gap-[6px] text-[13px] text-[var(--tt-muted)]">
-          Part
-          <input
-            type="number"
-            min={0}
-            aria-label="Part"
-            placeholder="none"
-            value={part}
-            onChange={(e) => setDraft((d) => ({ ...d, part: e.target.value }))}
-            onBlur={savePart}
-            onKeyDown={onEnter}
-            className={`${field} w-[70px]`}
-          />
-        </label>
+            <label className="flex items-center gap-[6px] text-[13px] text-[var(--tt-muted)]">
+              Chapter
+              <input
+                type="number"
+                min={0}
+                aria-label="Chapter number"
+                value={number}
+                onChange={(e) => setDraft((d) => ({ ...d, number: e.target.value }))}
+                onBlur={saveNumber}
+                onKeyDown={onEnter}
+                className={`${field} w-[80px]`}
+              />
+            </label>
+            <label className="flex items-center gap-[6px] text-[13px] text-[var(--tt-muted)]">
+              Part
+              <input
+                type="number"
+                min={0}
+                aria-label="Part"
+                placeholder="none"
+                value={part}
+                onChange={(e) => setDraft((d) => ({ ...d, part: e.target.value }))}
+                onBlur={savePart}
+                onKeyDown={onEnter}
+                className={`${field} w-[70px]`}
+              />
+            </label>
           </>
         )}
         <input

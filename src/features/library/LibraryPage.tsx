@@ -68,10 +68,8 @@ export default function LibraryPage() {
   }, [filter, selected, reload]);
 
   useEffect(() => {
-    if (selected === null) {
-      setHasSummary(false);
-      return;
-    }
+    setHasSummary(false);
+    if (selected === null) return;
     let live = true;
     (async () => {
       try {

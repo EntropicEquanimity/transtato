@@ -1379,6 +1379,21 @@ mod tests {
     }
 
     #[test]
+    fn deleting_novel_deletes_its_summary() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            save_raw_chapter(c, nid, 1, None, "T", None, &strs(&["x"]))?;
+            save_summary(c, nid, "简介", &strs(&["A"]))?;
+            delete_novel(c, nid)?;
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM chapters WHERE novel_id = ?1", [nid], |r| r.get(0))?;
+            assert_eq!(n, 0);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
     fn save_summary_twice_replaces_text_keeps_row() {
         let db = Db::open_in_memory().unwrap();
         db.with(|c| {
