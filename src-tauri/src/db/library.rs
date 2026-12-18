@@ -95,6 +95,15 @@ str_enum! {
     }
 }
 
+str_enum! {
+    /// A real chapter, or the novel's one summary page (number 0, no part).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    ChapterKind {
+        Chapter => "chapter",
+        Summary => "summary",
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Chapter {
@@ -108,6 +117,7 @@ pub struct Chapter {
     pub raw_version: i32,
     pub updated_at: String,
     pub part: Option<i32>,
+    pub kind: ChapterKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,7 +163,7 @@ const NOVEL_COLS: &str =
 const CHAPTER_COLS: &str =
     "chapters.id, chapters.novel_id, chapters.number, chapters.title_src, chapters.title_en, \
      chapters.url, chapters.status, chapters.raw_version, COALESCE(chapters.updated_at, ''), \
-     chapters.part";
+     chapters.part, chapters.kind";
 
 fn bad_value(msg: String) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
@@ -188,6 +198,7 @@ fn novel_from_row(row: &Row, o: usize) -> rusqlite::Result<Novel> {
 /// Reads a chapter from the columns in `CHAPTER_COLS`, starting at column `o`.
 fn chapter_from_row(row: &Row, o: usize) -> rusqlite::Result<Chapter> {
     let status: String = row.get(o + 6)?;
+    let kind: String = row.get(o + 10)?;
     Ok(Chapter {
         id: row.get(o)?,
         novel_id: row.get(o + 1)?,
@@ -200,6 +211,7 @@ fn chapter_from_row(row: &Row, o: usize) -> rusqlite::Result<Chapter> {
         raw_version: row.get(o + 7)?,
         updated_at: row.get(o + 8)?,
         part: row.get(o + 9)?,
+        kind: ChapterKind::parse(&kind).ok_or_else(|| bad_value(format!("unknown kind {kind}")))?,
     })
 }
 
@@ -215,8 +227,8 @@ pub fn create_novel(conn: &Connection, n: &NewNovel) -> AppResult<Novel> {
 pub fn list_novels(conn: &Connection) -> AppResult<Vec<NovelSummary>> {
     let sql = format!(
         "SELECT {NOVEL_COLS}, \
-           (SELECT COUNT(*) FROM chapters c WHERE c.novel_id = novels.id), \
-           (SELECT COUNT(*) FROM chapters c WHERE c.novel_id = novels.id \
+           (SELECT COUNT(*) FROM chapters c WHERE c.novel_id = novels.id AND c.kind = 'chapter'), \
+           (SELECT COUNT(*) FROM chapters c WHERE c.novel_id = novels.id AND c.kind = 'chapter' \
               AND c.status IN ('edited','proofread','ready')) \
          FROM novels ORDER BY novels.updated_at DESC, novels.id DESC"
     );
@@ -248,11 +260,11 @@ pub fn list_chapters(
            CASE WHEN novels.title_en <> '' THEN novels.title_en ELSE novels.title_src END \
          FROM chapters JOIN novels ON novels.id = chapters.novel_id \
          WHERE (?1 IS NULL OR chapters.novel_id = ?1) AND (?2 IS NULL OR chapters.status = ?2) \
-         ORDER BY chapters.updated_at DESC, chapters.id DESC"
+         ORDER BY (chapters.kind = 'summary') DESC, chapters.updated_at DESC, chapters.id DESC"
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![novel_id, status.map(|s| s.as_str())], |row| {
-        Ok(ChapterRow { chapter: chapter_from_row(row, 0)?, novel_title: row.get(10)? })
+        Ok(ChapterRow { chapter: chapter_from_row(row, 0)?, novel_title: row.get(11)? })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
@@ -297,8 +309,9 @@ pub fn save_raw_chapter(
     paragraphs: &[String],
 ) -> AppResult<Chapter> {
     let tx = conn.transaction()?;
-    let (chapter_id, _) =
-        save_raw_in(&tx, novel_id, number, part, title_src, url, paragraphs, true)?;
+    let (chapter_id, _) = save_raw_in(
+        &tx, novel_id, number, part, title_src, url, paragraphs, true, ChapterKind::Chapter,
+    )?;
     let chapter = load_chapter(&tx, chapter_id)?;
     tx.commit()?;
     Ok(chapter)
@@ -317,14 +330,16 @@ fn save_raw_in(
     url: Option<&str>,
     paragraphs: &[String],
     carry: bool,
+    kind: ChapterKind,
 ) -> AppResult<(i64, Vec<i64>)> {
     let part = part.filter(|p| *p >= 1);
     get_novel(tx, novel_id)?;
     let existing: Option<(i64, i32)> = tx
         .query_row(
             "SELECT id, raw_version FROM chapters \
-             WHERE novel_id = ?1 AND number = ?2 AND COALESCE(part, 0) = COALESCE(?3, 0)",
-            params![novel_id, number, part],
+             WHERE novel_id = ?1 AND number = ?2 AND COALESCE(part, 0) = COALESCE(?3, 0) \
+             AND kind = ?4",
+            params![novel_id, number, part, kind.as_str()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
@@ -333,9 +348,9 @@ fn save_raw_in(
     let chapter_id = match existing {
         None => {
             tx.execute(
-                "INSERT INTO chapters (novel_id, number, part, title_src, url, status, raw_version) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'raw', 1)",
-                params![novel_id, number, part, title_src, url],
+                "INSERT INTO chapters (novel_id, number, part, title_src, url, status, raw_version, kind) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'raw', 1, ?6)",
+                params![novel_id, number, part, title_src, url, kind.as_str()],
             )?;
             let id = tx.last_insert_rowid();
             for (i, text) in paragraphs.iter().enumerate() {
@@ -463,7 +478,7 @@ pub fn save_raw_chapter_parts(
     let old_rows: Vec<(i64, Option<i32>, i32)> = {
         let mut stmt = tx.prepare(
             "SELECT id, part, raw_version FROM chapters WHERE novel_id = ?1 AND number = ?2 \
-             ORDER BY COALESCE(part, 0), id",
+             AND kind = 'chapter' ORDER BY COALESCE(part, 0), id",
         )?;
         let rows = stmt.query_map(params![novel_id, number], |r| {
             Ok((r.get(0)?, r.get::<_, Option<i32>>(1)?.filter(|p| *p >= 1), r.get(2)?))
@@ -518,7 +533,9 @@ pub fn save_raw_chapter_parts(
     let mut new_pids: Vec<i64> = Vec::new();
     for (group, part) in groups.iter().zip(&new_parts) {
         let (id, pids) =
-            save_raw_in(&tx, novel_id, number, *part, title_src, url, group, same_layout)?;
+            save_raw_in(
+                &tx, novel_id, number, *part, title_src, url, group, same_layout, ChapterKind::Chapter,
+            )?;
         ids.push(id);
         new_pids.extend(pids);
     }
@@ -566,6 +583,28 @@ pub fn save_raw_chapter_parts(
     Ok(saved)
 }
 
+/// Saves the novel's one summary page (number 0, no part, never split). Saving again replaces
+/// its text and carries drafts over by paragraph index (stale when the text changed).
+pub fn save_summary(
+    conn: &mut Connection,
+    novel_id: i64,
+    title_src: &str,
+    paragraphs: &[String],
+) -> AppResult<Chapter> {
+    let tx = conn.transaction()?;
+    let (id, _) = save_raw_in(
+        &tx, novel_id, 0, None, title_src, None, paragraphs, true, ChapterKind::Summary,
+    )?;
+    let chapter = load_chapter(&tx, id)?;
+    tx.commit()?;
+    Ok(chapter)
+}
+
+pub fn get_summary(conn: &Connection, novel_id: i64) -> AppResult<Option<Chapter>> {
+    let sql = format!("SELECT {CHAPTER_COLS} FROM chapters WHERE novel_id = ?1 AND kind = 'summary'");
+    Ok(conn.query_row(&sql, params![novel_id], |row| chapter_from_row(row, 0)).optional()?)
+}
+
 pub fn update_novel(conn: &Connection, id: i64, patch: &NovelPatch) -> AppResult<Novel> {
     let cur = get_novel(conn, id)?;
     let tags = patch.wp_tags.as_ref().unwrap_or(&cur.wp_tags);
@@ -611,6 +650,9 @@ pub fn update_chapter_meta(
     part: Option<Option<i32>>,
 ) -> AppResult<Chapter> {
     let cur = load_chapter(conn, id)?;
+    if cur.kind == ChapterKind::Summary && (number.is_some() || part.is_some()) {
+        return Err(AppError::Invalid("The summary page has no number or part.".into()));
+    }
     if number.is_some_and(|n| n < 1) {
         return Err(AppError::Invalid("Chapter number must be 1 or more.".into()));
     }
@@ -620,7 +662,7 @@ pub fn update_chapter_meta(
         Some(p) => p.filter(|p| *p >= 1),
     };
     let clash: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM chapters WHERE novel_id = ?1 AND number = ?2 \
+        "SELECT COUNT(*) FROM chapters WHERE novel_id = ?1 AND number = ?2 AND kind = 'chapter' \
          AND COALESCE(part, 0) = COALESCE(?3, 0) AND id <> ?4",
         params![cur.novel_id, new_number, new_part, id],
         |r| r.get(0),
@@ -686,7 +728,7 @@ pub fn set_chapter_status(conn: &Connection, id: i64, status: ChapterStatus) -> 
 
 pub fn next_chapter_number(conn: &Connection, novel_id: i64) -> AppResult<i32> {
     let max: Option<i32> = conn.query_row(
-        "SELECT MAX(number) FROM chapters WHERE novel_id = ?1",
+        "SELECT MAX(number) FROM chapters WHERE novel_id = ?1 AND kind = 'chapter'",
         params![novel_id],
         |r| r.get(0),
     )?;
@@ -1263,6 +1305,152 @@ mod tests {
             let cleared = update_chapter_meta(c, ok.id, None, Some(3), Some(None))?;
             assert_eq!(cleared.part, None);
             assert_eq!(get_chapter(c, a.id)?.chapter.number, 1);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn summary_counts_and_numbering() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            save_raw_chapter(c, nid, 1, None, "一", None, &strs(&["a"]))?;
+            save_raw_chapter(c, nid, 2, None, "二", None, &strs(&["b"]))?;
+            save_summary(c, nid, "简介", &strs(&["intro"]))?;
+            let n = list_novels(c)?;
+            assert_eq!(n[0].chapters_total, 2);
+            assert_eq!(next_chapter_number(c, nid)?, 3);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn summary_only_novel_counts_zero_next_is_one() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            save_summary(c, nid, "简介", &strs(&["intro"]))?;
+            assert_eq!(list_novels(c)?[0].chapters_total, 0);
+            assert_eq!(next_chapter_number(c, nid)?, 1);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn summary_and_chapter_zero_coexist() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let s = save_summary(c, nid, "简介", &strs(&["intro"]))?;
+            let z = save_raw_chapter(c, nid, 0, None, "序章", None, &strs(&["prologue"]))?;
+            assert_ne!(s.id, z.id);
+            assert_eq!((s.kind, z.kind), (ChapterKind::Summary, ChapterKind::Chapter));
+            let z2 = save_raw_chapter(c, nid, 0, None, "序章", None, &strs(&["prologue 2"]))?;
+            assert_eq!(z2.id, z.id);
+            let s2 = get_summary(c, nid)?.unwrap();
+            assert_eq!(s2.raw_version, 1);
+            assert_eq!(get_chapter(c, s.id)?.paragraphs[0].text, "intro");
+            // split saves for chapter 0 leave the summary alone too
+            save_raw_chapter_parts(c, nid, 0, "序章", None, &strs(&["x"]), 0)?;
+            assert!(get_summary(c, nid)?.is_some());
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM chapters", [], |r| r.get(0))?;
+            assert_eq!(n, 2);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn save_summary_twice_replaces_text_keeps_row() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let s = save_summary(c, nid, "简介", &strs(&["A", "B"]))?;
+            let d = get_chapter(c, s.id)?;
+            save_drafts(
+                c,
+                &[
+                    DraftInput { paragraph_id: d.paragraphs[0].id, text: "draft A".into(), source_engine: None },
+                    DraftInput { paragraph_id: d.paragraphs[1].id, text: "draft B".into(), source_engine: None },
+                ],
+                false,
+            )?;
+            let s2 = save_summary(c, nid, "简介", &strs(&["A", "B changed"]))?;
+            assert_eq!(s2.id, s.id);
+            assert_eq!(s2.raw_version, 2);
+            let d = get_chapter(c, s.id)?;
+            assert_eq!(d.paragraphs[0].draft.as_deref(), Some("draft A"));
+            assert!(!d.paragraphs[0].stale_draft);
+            assert_eq!(d.paragraphs[1].draft.as_deref(), Some("draft B"));
+            assert!(d.paragraphs[1].stale_draft);
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM chapters WHERE kind = 'summary'", [], |r| r.get(0))?;
+            assert_eq!(n, 1);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn summary_lists_first() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let s = save_summary(c, nid, "简介", &strs(&["intro"]))?;
+            let ch = save_raw_chapter(c, nid, 1, None, "一", None, &strs(&["a"]))?;
+            c.execute("UPDATE chapters SET updated_at = '2099-01-01 00:00:00' WHERE id = ?1", [ch.id])?;
+            c.execute("UPDATE chapters SET updated_at = '2000-01-01 00:00:00' WHERE id = ?1", [s.id])?;
+            let rows = list_chapters(c, Some(nid), None)?;
+            assert_eq!(rows[0].chapter.id, s.id);
+            assert_eq!(rows[1].chapter.id, ch.id);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn summary_meta_is_locked() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            let s = save_summary(c, nid, "简介", &strs(&["intro"]))?;
+            assert!(matches!(update_chapter_meta(c, s.id, None, Some(5), None), Err(AppError::Invalid(_))));
+            assert!(matches!(update_chapter_meta(c, s.id, None, None, Some(Some(2))), Err(AppError::Invalid(_))));
+            let u = update_chapter_meta(c, s.id, Some("Summary".into()), None, None)?;
+            assert_eq!((u.title_en.as_str(), u.number, u.part), ("Summary", 0, None));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn get_summary_none_then_some() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            assert!(get_summary(c, nid)?.is_none());
+            save_raw_chapter(c, nid, 0, None, "序章", None, &strs(&["p"]))?;
+            assert!(get_summary(c, nid)?.is_none());
+            let s = save_summary(c, nid, "简介", &strs(&["intro"]))?;
+            assert_eq!(get_summary(c, nid)?.unwrap().id, s.id);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn deleting_summary_keeps_chapters() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            let nid = novel(c);
+            save_raw_chapter(c, nid, 1, None, "一", None, &strs(&["a"]))?;
+            let s = save_summary(c, nid, "简介", &strs(&["intro"]))?;
+            delete_chapter(c, s.id)?;
+            assert!(get_summary(c, nid)?.is_none());
+            assert_eq!(list_novels(c)?[0].chapters_total, 1);
+            assert_eq!(next_chapter_number(c, nid)?, 2);
             Ok(())
         })
         .unwrap();
