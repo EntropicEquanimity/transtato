@@ -68,6 +68,26 @@ describe("TranslatePage reopen", () => {
   });
 });
 
+describe("TranslatePage summary", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("heading reads Summary", async () => {
+    vi.mocked(ipc.getChapter).mockResolvedValue({
+      chapter: { ...chapter, number: 0, kind: "summary" },
+      paragraphs: [],
+    });
+    setup({}, "/translate/7");
+    expect(await screen.findByRole("heading", { level: 1, name: "Summary" })).toBeInTheDocument();
+  });
+
+  it("a normal chapter still has number and part inputs", async () => {
+    vi.mocked(ipc.getChapter).mockResolvedValue({ chapter, paragraphs: [] });
+    setup({}, "/translate/7");
+    expect(await screen.findByLabelText("Chapter number")).toBeInTheDocument();
+    expect(screen.getByLabelText("Part")).toBeInTheDocument();
+  });
+});
+
 describe("TranslatePage whole chapter", () => {
   beforeEach(() => vi.clearAllMocks());
 

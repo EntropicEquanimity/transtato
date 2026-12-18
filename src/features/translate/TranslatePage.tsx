@@ -213,7 +213,7 @@ export default function TranslatePage() {
     <main className="flex-1 min-w-0 h-full flex">
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="flex flex-wrap items-center gap-[10px] px-[28px] py-[16px] border-b border-[var(--tt-border)]">
-          <h1 className="sr-only">Chapter {chapter.number}</h1>
+          <h1 className="sr-only">{chapter.kind === "summary" ? "Summary" : `Chapter ${chapter.number}`}</h1>
           <span
             className="mr-auto px-[10px] py-[5px] rounded-full text-[12px] font-medium"
             style={{ background: "var(--tt-panel)", color: "var(--tt-ink)" }}

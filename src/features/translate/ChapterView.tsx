@@ -82,6 +82,10 @@ function TitleRow({
         {chapter.titleSrc}
       </span>
       <div className="flex flex-wrap items-center gap-[10px]">
+        {chapter.kind === "summary" ? (
+          <span className="text-[13px] font-semibold text-[var(--tt-muted)]">Summary</span>
+        ) : (
+          <>
         <label className="flex items-center gap-[6px] text-[13px] text-[var(--tt-muted)]">
           Chapter
           <input
@@ -109,6 +113,8 @@ function TitleRow({
             className={`${field} w-[70px]`}
           />
         </label>
+          </>
+        )}
         <input
           type="text"
           aria-label="English title"

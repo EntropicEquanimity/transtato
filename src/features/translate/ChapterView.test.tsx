@@ -67,6 +67,18 @@ describe("ChapterView", () => {
     expect(screen.getByLabelText("Part")).toHaveValue(null);
   });
 
+  it("a summary shows a Summary label and no number or part inputs", () => {
+    render(
+      <div style={{ height: 700 }}>
+        <ChapterView chapter={{ ...chap, number: 0, kind: "summary" }} onChapterChange={() => {}} paragraphs={[mk(0)]} selected={[]} showDrafts showRaws sourceLang="zh" onSelect={() => {}} />
+      </div>
+    );
+    expect(screen.queryByLabelText("Chapter number")).toBeNull();
+    expect(screen.queryByLabelText("Part")).toBeNull();
+    expect(screen.getByTestId("title-row")).toHaveTextContent("Summary");
+    expect(screen.getByLabelText("English title")).toBeInTheDocument();
+  });
+
   it("editing English title saves on blur", async () => {
     const onChange = vi.fn();
     vi.mocked(ipc.updateChapterMeta).mockResolvedValue({ ...chap, titleEn: "Five!" });

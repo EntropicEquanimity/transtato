@@ -15,7 +15,8 @@ export interface PostPlan {
   category: string | null;
   tags: string[];
   chapterType: string;
-  chapterNumber: number;
+  /** Null for a summary, which has no chapter number. */
+  chapterNumber: number | null;
   chapterPart: number | null;
   content: string;
   notes: string[];
@@ -27,15 +28,21 @@ export const DEFAULT_WP_SITE = "https://secondlifetranslations.com";
 
 export function buildPostPlan(novel: Novel, chapter: Chapter, paragraphs: Paragraph[]): PostPlan {
   const notes: string[] = [];
-  const part = chapter.part !== null && chapter.part >= 1 ? chapter.part : null;
+  const isSummary = chapter.kind === "summary";
+  const part = !isSummary && chapter.part !== null && chapter.part >= 1 ? chapter.part : null;
   const en = chapter.titleEn.trim();
-  let title = en ? `Chapter ${chapter.number}: ${en}` : `Chapter ${chapter.number}`;
-  if (part !== null) title += ` (Part ${part})`;
+  let title: string;
+  if (isSummary) {
+    title = en ? `Summary: ${en}` : "Summary";
+  } else {
+    title = en ? `Chapter ${chapter.number}: ${en}` : `Chapter ${chapter.number}`;
+    if (part !== null) title += ` (Part ${part})`;
+  }
 
   const acr = novel.acronym.trim().toLowerCase().replace(/\s+/g, "-");
   let slug: string | null = null;
   if (acr) {
-    slug = `${acr}-chapter-${chapter.number}`;
+    slug = isSummary ? `${acr}-summary` : `${acr}-chapter-${chapter.number}`;
     if (part !== null) slug += `-part-${part}`;
   } else {
     notes.push("Set the novel's acronym to fill in the slug.");
@@ -55,7 +62,7 @@ export function buildPostPlan(novel: Novel, chapter: Chapter, paragraphs: Paragr
     category,
     tags: novel.wpTags,
     chapterType: novel.chapterType || "Chapter",
-    chapterNumber: chapter.number,
+    chapterNumber: isSummary ? null : chapter.number,
     chapterPart: part,
     content,
     notes,

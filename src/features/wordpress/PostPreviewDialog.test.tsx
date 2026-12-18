@@ -66,6 +66,23 @@ describe("PostPreviewDialog", () => {
     expect(screen.getByLabelText("Content preview")).toHaveTextContent("Hello");
   });
 
+  it("a summary plan hides number and part and sends null", async () => {
+    const summaryPlan: PostPlan = { ...plan, title: "Summary", slug: "tc-summary", chapterNumber: null };
+    render(
+      <MemoryRouter initialEntries={["/translate/1"]}>
+        <Routes>
+          <Route path="/translate/1" element={<PostPreviewDialog plan={summaryPlan} onCancel={() => {}} />} />
+          <Route path="/browse" element={<p>Browse page</p>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.queryByLabelText("Chapter number")).toBeNull();
+    expect(screen.queryByLabelText("Chapter part")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Create post" }));
+    await waitFor(() => expect(wpCreatePost).toHaveBeenCalled());
+    expect(vi.mocked(wpCreatePost).mock.calls[0][0]).toMatchObject({ chapterNumber: null, chapterPart: null });
+  });
+
   it("edits are passed to wpCreatePost", async () => {
     vi.mocked(wpCreatePost).mockResolvedValue(undefined);
     vi.mocked(ipc.showView).mockResolvedValue(undefined);
