@@ -130,6 +130,8 @@ pub fn run() {
             db::library::commands::list_chapters,
             db::library::commands::get_chapter,
             db::library::commands::save_raw_chapter_split,
+            db::library::commands::save_summary,
+            db::library::commands::get_summary,
             db::library::commands::update_novel,
             db::library::commands::delete_novel,
             db::library::commands::delete_chapter,

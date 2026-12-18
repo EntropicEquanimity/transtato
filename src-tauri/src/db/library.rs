@@ -791,6 +791,21 @@ pub mod commands {
     }
 
     #[tauri::command]
+    pub async fn save_summary(
+        db: tauri::State<'_, Db>,
+        novel_id: i64,
+        title_src: String,
+        paragraphs: Vec<String>,
+    ) -> Result<Chapter, AppError> {
+        db.with(|c| super::save_summary(c, novel_id, &title_src, &paragraphs))
+    }
+
+    #[tauri::command]
+    pub async fn get_summary(db: tauri::State<'_, Db>, novel_id: i64) -> Result<Option<Chapter>, AppError> {
+        db.with(|c| super::get_summary(c, novel_id))
+    }
+
+    #[tauri::command]
     pub async fn update_novel(
         db: tauri::State<'_, Db>,
         id: i64,
