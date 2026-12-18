@@ -3,6 +3,7 @@ import {
   createNovel,
   deleteChapter,
   deleteNovel,
+  getSummary,
   listChapters,
   listNovels,
   updateNovel,
@@ -37,6 +38,7 @@ export default function LibraryPage() {
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [deletingMany, setDeletingMany] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [hasSummary, setHasSummary] = useState(false);
 
   const loadNovels = useCallback(async () => {
     try {
@@ -66,6 +68,25 @@ export default function LibraryPage() {
   }, [filter, selected, reload]);
 
   useEffect(() => {
+    if (selected === null) {
+      setHasSummary(false);
+      return;
+    }
+    let live = true;
+    (async () => {
+      try {
+        const s = await getSummary(selected);
+        if (live) setHasSummary(s !== null);
+      } catch {
+        if (live) setHasSummary(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [selected, reload]);
+
+  useEffect(() => {
     setChecked(new Set());
   }, [filter, selected]);
 
@@ -80,8 +101,6 @@ export default function LibraryPage() {
   function toggleAll() {
     setChecked((c) => (rows.length > 0 && rows.every((r) => c.has(r.id)) ? new Set() : new Set(rows.map((r) => r.id))));
   }
-
-  const hasSummary = rows.some((r) => r.kind === "summary" && r.novelId === selected);
 
   async function confirmDeleteMany() {
     const ids = [...checked];
