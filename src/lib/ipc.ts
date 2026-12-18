@@ -74,6 +74,7 @@ export interface NewNovel {
   site: string;
   bookUrlPrefix: string | null;
 }
+export type ChapterKind = "chapter" | "summary";
 export interface Chapter {
   id: number;
   novelId: number;
@@ -85,6 +86,7 @@ export interface Chapter {
   rawVersion: number;
   updatedAt: string;
   part: number | null;
+  kind: ChapterKind;
 }
 export interface ChapterRow extends Chapter {
   novelTitle: string;
@@ -125,6 +127,16 @@ export function listChapters(
 }
 export function getNovel(id: number): Promise<Novel> {
   return invoke("get_novel", { id });
+}
+export function saveSummary(
+  novelId: number,
+  titleSrc: string,
+  paragraphs: string[]
+): Promise<Chapter> {
+  return invoke("save_summary", { novelId, titleSrc, paragraphs });
+}
+export function getSummary(novelId: number): Promise<Chapter | null> {
+  return invoke("get_summary", { novelId });
 }
 export function getChapter(id: number): Promise<ChapterDetail> {
   return invoke("get_chapter", { id });

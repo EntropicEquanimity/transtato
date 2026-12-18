@@ -8,7 +8,7 @@ vi.mock("@/lib/ipc", () => ({ updateChapterMeta: vi.fn(), getSetting: vi.fn().mo
 
 const chap: Chapter = {
   id: 1, novelId: 1, number: 5, titleSrc: "第五章", titleEn: "Five", url: null,
-  status: "raw", rawVersion: 1, updatedAt: "", part: null,
+  status: "raw", rawVersion: 1, updatedAt: "", part: null, kind: "chapter",
 };
 const mk = (i: number, extra: Partial<Paragraph> = {}): Paragraph => ({
   id: i + 1, chapterId: 1, rawVersion: 1, idx: i, text: `Paragraph ${i}`, draft: null, staleDraft: false, ...extra,

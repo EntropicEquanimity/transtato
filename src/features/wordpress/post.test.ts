@@ -8,7 +8,7 @@ const novel = {
 } as unknown as Novel;
 const chapter: Chapter = {
   id: 1, novelId: 1, number: 118, titleSrc: "", titleEn: "Parents' Extra Chapter", url: null,
-  status: "raw", rawVersion: 1, updatedAt: "", part: 1,
+  status: "raw", rawVersion: 1, updatedAt: "", part: 1, kind: "chapter",
 };
 const para = (draft: string | null, idx = 0): Paragraph => ({
   id: idx, chapterId: 1, rawVersion: 1, idx, text: "x", draft, staleDraft: false,

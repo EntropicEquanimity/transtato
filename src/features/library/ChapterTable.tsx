@@ -160,7 +160,11 @@ export default function ChapterTable({
                 <td className="pl-[16px] pr-[4px] py-[12px]" onClick={(e) => e.stopPropagation()}>
                   <input
                     type="checkbox"
-                    aria-label={`Select chapter ${r.number}${r.part != null ? ` part ${r.part}` : ""}`}
+                    aria-label={
+                      r.kind === "summary"
+                        ? "Select summary"
+                        : `Select chapter ${r.number}${r.part != null ? ` part ${r.part}` : ""}`
+                    }
                     checked={selected.has(r.id)}
                     onChange={() => onToggle(r.id)}
                   />
@@ -168,7 +172,9 @@ export default function ChapterTable({
               )}
               <td className="px-[16px] py-[12px]">
                 <button type="button" className="font-medium text-left cursor-pointer">
-                  {r.number}{r.part != null ? ` · Part ${r.part}` : ""} · {r.titleEn || r.titleSrc}
+                  {r.kind === "summary"
+                    ? `Summary${r.titleEn || r.titleSrc ? ` · ${r.titleEn || r.titleSrc}` : ""}`
+                    : `${r.number}${r.part != null ? ` · Part ${r.part}` : ""} · ${r.titleEn || r.titleSrc}`}
                 </button>
               </td>
               <td className="px-[16px] py-[12px]">{r.novelTitle}</td>
@@ -179,7 +185,7 @@ export default function ChapterTable({
                 {r.updatedAt.slice(0, 10)}
               </td>
               <td className="px-[8px] py-[12px] text-right" onClick={(e) => e.stopPropagation()}>
-                {onDelete && <RowMenu label={`chapter ${r.number}`} onDelete={() => onDelete(r)} />}
+                {onDelete && <RowMenu label={r.kind === "summary" ? "summary" : `chapter ${r.number}`} onDelete={() => onDelete(r)} />}
               </td>
             </tr>
           ))}

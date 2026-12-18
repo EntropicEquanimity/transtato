@@ -24,7 +24,7 @@ vi.mock("@/lib/ipc", () => ({
 
 const chapter: Chapter = {
   id: 7, novelId: 1, number: 7, titleSrc: "第七章", titleEn: "Seven", url: null,
-  status: "raw", rawVersion: 1, updatedAt: "", part: null,
+  status: "raw", rawVersion: 1, updatedAt: "", part: null, kind: "chapter",
 };
 
 function setup(settings: Record<string, unknown>, path = "/translate") {
