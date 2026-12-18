@@ -1,0 +1,16 @@
+{
+  "as_of": "2026-12-18",
+  "sources": [
+    "https://ai.google.dev/gemini-api/docs/pricing",
+    "https://platform.claude.com/docs/en/about-claude/pricing",
+    "https://cloud.google.com/translate/pricing"
+  ],
+  "models": {
+    "gemini-3.5-flash-lite": { "inputPerMtok": 0.30, "outputPerMtok": 2.50 },
+    "claude-sonnet-5-5": { "inputPerMtok": 2.00, "outputPerMtok": 10.00 },
+    "claude-opus-5-5": { "inputPerMtok": 4.00, "outputPerMtok": 20.00 }
+  },
+  "perMillionChars": {
+    "google_cloud": 20.00
+  }
+}

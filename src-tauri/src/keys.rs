@@ -17,6 +17,13 @@ pub fn set(engine_id: &str, key: &str) -> AppResult<()> {
 }
 
 pub fn get(engine_id: &str) -> Option<String> {
+    // The benchmark can take a key from the environment instead of the store.
+    #[cfg(feature = "bench")]
+    if let Ok(key) = std::env::var(format!("TRANSTATO_BENCH_KEY_{}", engine_id.to_uppercase()))
+        && !key.trim().is_empty()
+    {
+        return Some(key);
+    }
     entry(engine_id).ok()?.get_password().ok()
 }
 

@@ -89,7 +89,10 @@ pub async fn send_text(rb: reqwest::RequestBuilder) -> Result<String, EngineErro
 /// Sends a request and parses the successful body as JSON.
 pub async fn send_json(rb: reqwest::RequestBuilder) -> Result<serde_json::Value, EngineError> {
     let body = send_text(rb).await?;
-    serde_json::from_str(&body).map_err(|_| EngineError::BadResponse("reply was not JSON".into()))
+    let value = serde_json::from_str(&body).map_err(|_| EngineError::BadResponse("reply was not JSON".into()))?;
+    #[cfg(any(test, feature = "bench"))]
+    crate::bench::usage::record(&value);
+    Ok(value)
 }
 
 fn net_err(e: reqwest::Error) -> EngineError {
