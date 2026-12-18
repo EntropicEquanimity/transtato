@@ -21,7 +21,7 @@ export interface BrowserToolbarProps {
   grabbing: boolean;
   /** The running "Grab next…" batch, if any. */
   batch: BatchProgress | null;
-  onGrab: () => void;
+  onGrab: (kind: "chapter" | "summary") => void;
   onGrabNext: (n: number, split: boolean) => void;
   onStop: () => void;
   /** Whether the open page is bookmarked (fills the star). */
@@ -44,6 +44,7 @@ export default function BrowserToolbar({
 }: BrowserToolbarProps) {
   const [address, setAddress] = useState(url);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [grabMenuOpen, setGrabMenuOpen] = useState(false);
   const editing = useRef(false);
   const [splitLimit, setSplitLimit] = useState(4000);
   const [split, setSplit] = useState(true);
@@ -153,11 +154,16 @@ export default function BrowserToolbar({
       <button
         type="button"
         data-tour="grab-button"
-        onClick={onGrab}
+        aria-haspopup="menu"
+        aria-expanded={grabMenuOpen}
+        onClick={() => {
+          setMenuOpen(false);
+          setGrabMenuOpen((o) => !o);
+        }}
         disabled={!hasPage || grabbing || running}
         className="h-[36px] px-[16px] rounded-[9px] border-0 bg-[var(--tt-accent)] text-[var(--tt-onAccent)] font-semibold shrink-0 disabled:opacity-50"
       >
-        {grabbing && !running ? "Grabbing…" : "Grab chapter"}
+        {grabbing && !running ? "Grabbing…" : "Grab"}
       </button>
 
       {running ? (
@@ -175,7 +181,10 @@ export default function BrowserToolbar({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             disabled={!hasPage || grabbing}
-            onClick={() => setMenuOpen((o) => !o)}
+            onClick={() => {
+              setGrabMenuOpen(false);
+              setMenuOpen((o) => !o);
+            }}
             className="h-[36px] px-[14px] rounded-[9px] border border-[var(--tt-border)] bg-transparent text-[var(--tt-text)] disabled:opacity-50"
           >
             Grab next…
@@ -192,6 +201,38 @@ export default function BrowserToolbar({
       )}
 
       {/* An in-flow row, not a popover: the page view below the toolbar would hide a popover. */}
+      {grabMenuOpen && !running && (
+        <div
+          role="menu"
+          aria-label="Grab"
+          onKeyDown={(e) => e.key === "Escape" && setGrabMenuOpen(false)}
+          className="basis-full flex flex-wrap items-center justify-end gap-[8px] pt-[4px]"
+        >
+          <span className="text-[12px] text-[var(--tt-muted)] mr-auto">What is this page?</span>
+          {(["chapter", "summary"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setGrabMenuOpen(false);
+                onGrab(kind);
+              }}
+              className="h-[32px] px-[12px] rounded-[8px] border border-[var(--tt-border)] text-[13px] hover:bg-[var(--tt-sel)]"
+            >
+              {kind === "chapter" ? "Chapter" : "Summary"}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setGrabMenuOpen(false)}
+            className="h-[32px] px-[10px] rounded-[8px] text-[13px] text-[var(--tt-muted)]"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       {menuOpen && !running && (
         <div
           role="menu"

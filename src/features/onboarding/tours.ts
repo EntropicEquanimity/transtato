@@ -54,9 +54,9 @@ export const tours: Record<TourId, TourStep[]> = {
       route: "/browse",
       element: sel("grab-button"),
       popover: {
-        title: "Grab a chapter",
+        title: "Grab a page",
         description:
-          "When a chapter is open, press this to copy its text into your Library. Nothing leaves your computer.",
+          "When a chapter or a novel's summary page is open, press this, say which it is, and its text is copied into your Library. Nothing leaves your computer.",
         side: "bottom",
       },
     },

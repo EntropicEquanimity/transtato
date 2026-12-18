@@ -275,8 +275,10 @@ pub fn grab_result(
 
 /// Grabs the chapter open in the browser. Saves it when the novel is known and the text
 /// is clean; otherwise the UI asks which novel it belongs to (then calls `save_grab`).
+/// With `as_summary` nothing is saved here and the text is never split: the UI saves it
+/// with `save_grab_summary` once the novel is known.
 #[tauri::command]
-pub async fn grab(app: AppHandle) -> Result<GrabDone, AppError> {
+pub async fn grab(app: AppHandle, as_summary: bool) -> Result<GrabDone, AppError> {
     let _busy = BusyGuard::take(&app)?;
     let result = extract_page(&app).await.map_err(AppError::Invalid)?;
     if result.paragraphs.is_empty() {
@@ -291,9 +293,9 @@ pub async fn grab(app: AppHandle) -> Result<GrabDone, AppError> {
         .unwrap_or_else(|| garble::guess_lang(&result.paragraphs));
     let verdict = garble::check(&result.paragraphs, lang);
     let limit = app.state::<Db>().with(|c| library::commands::split_limit(c))?;
-    let split_parts = split_parts_for(&result.paragraphs, limit);
+    let split_parts = if as_summary { None } else { split_parts_for(&result.paragraphs, limit) };
     let chapter = match (novel, &verdict, split_parts) {
-        (Some(n), GarbleVerdict::Ok, None) => Some(
+        (Some(n), GarbleVerdict::Ok, None) if !as_summary => Some(
             app.state::<Db>()
                 .with(|c| save_grab_to(c, n.id, &result, true))?,
         ),
@@ -331,6 +333,20 @@ pub fn save_grab(
     db.with(|c| assign_and_save(c, novel_id, &result, book_url_prefix.as_deref(), split))
 }
 
+/// Saves a grab as the novel's summary page (replacing the text of an existing one).
+#[tauri::command]
+pub fn save_grab_summary(
+    db: tauri::State<'_, Db>,
+    novel_id: i64,
+    result: GrabResult,
+    book_url_prefix: Option<String>,
+) -> Result<Chapter, AppError> {
+    db.with(|c| {
+        check_and_store_prefix(c, novel_id, &result, book_url_prefix.as_deref())?;
+        library::save_summary(c, novel_id, result.title.trim(), &result.paragraphs)
+    })
+}
+
 fn assign_and_save(
     conn: &mut Connection,
     novel_id: i64,
@@ -338,6 +354,16 @@ fn assign_and_save(
     book_url_prefix: Option<&str>,
     split: bool,
 ) -> AppResult<Chapter> {
+    check_and_store_prefix(conn, novel_id, result, book_url_prefix)?;
+    save_grab_to(conn, novel_id, result, split)
+}
+
+fn check_and_store_prefix(
+    conn: &mut Connection,
+    novel_id: i64,
+    result: &GrabResult,
+    book_url_prefix: Option<&str>,
+) -> AppResult<()> {
     let novel = library::get_novel(conn, novel_id)?;
     if let GarbleVerdict::Garbled { reason } = garble::check(&result.paragraphs, novel.source_lang)
     {
@@ -349,7 +375,7 @@ fn assign_and_save(
             params![prefix, novel_id],
         )?;
     }
-    save_grab_to(conn, novel_id, result, split)
+    Ok(())
 }
 
 struct AppGrabber {

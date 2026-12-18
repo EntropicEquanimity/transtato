@@ -8,6 +8,8 @@ export type ToastState =
       chapterNumber: number;
       paragraphs: number;
       novelTitle: string | null;
+      /** A summary page, not a chapter. */
+      summary?: boolean;
     }
   | { kind: "garbled"; reason: string }
   | { kind: "error"; message: string }
@@ -67,7 +69,7 @@ export default function GrabToast({
 
   switch (toast.kind) {
     case "saved": {
-      heading = `Chapter ${toast.chapterNumber} grabbed`;
+      heading = toast.summary ? "Summary grabbed" : `Chapter ${toast.chapterNumber} grabbed`;
       const parts = [
         `${toast.paragraphs} paragraph${toast.paragraphs === 1 ? "" : "s"}`,
         "no garbled text",
