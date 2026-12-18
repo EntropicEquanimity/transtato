@@ -15,6 +15,14 @@ edition = "2024"
 name = "transtato_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The translation benchmark (examples/bench.rs). Never in the shipped app.
+bench = []
+
+[[example]]
+name = "bench"
+required-features = ["bench"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

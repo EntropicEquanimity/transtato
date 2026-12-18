@@ -8,6 +8,9 @@ use super::ai;
 use super::http;
 use super::{Engine, EngineConfig, EngineError, TranslateRequest};
 
+/// Where the `local` preset looks when no address is set (Ollama's default).
+pub const LOCAL_BASE: &str = "http://127.0.0.1:11434/v1";
+
 pub struct OpenAiCompat {
     id: &'static str,
     name: &'static str,
@@ -29,7 +32,7 @@ impl OpenAiCompat {
     }
     /// Ollama's default address; LM Studio usually listens on `http://127.0.0.1:1234/v1`.
     pub fn local() -> Self {
-        Self { id: "local", name: "Local model", default_base: "http://127.0.0.1:11434/v1", needs_key: false, color: "#B0BEC5", free_note: "Free. Runs on your own computer." }
+        Self { id: "local", name: "Local model", default_base: LOCAL_BASE, needs_key: false, color: "#B0BEC5", free_note: "Free. Runs on your own computer." }
     }
 
     fn base<'a>(&'a self, cfg: &'a EngineConfig) -> &'a str {

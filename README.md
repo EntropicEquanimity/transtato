@@ -12,6 +12,20 @@ A desktop helper for web novel translators. It runs entirely on your own compute
 
 **Status:** early development; the first test releases are beta versions. See [the design](docs/superpowers/specs/2026-12-10-transtato-design.md).
 
+## Quality, measured
+
+A benchmark runs each engine through the app's own translation pipeline on 15 original cultivation-novel passages. [How it works and how to run it](bench/README.md).
+
+<!-- bench:start -->
+**PLACEHOLDER: no results yet.** The test passages are still being checked by a fluent reader, and this table will be filled in by a real run.
+
+| Engine | Model | Passages ok | Glossary kept | Accuracy | Fluency | Consistency | Median latency | Cost (USD) |
+|---|---|---|---|---|---|---|---|---|
+| Google Translate (unofficial) | pending | pending | pending | pending | pending | pending | pending | pending |
+| Gemini | pending | pending | pending | pending | pending | pending | pending | pending |
+| Local model | pending | pending | pending | pending | pending | pending | pending | pending |
+<!-- bench:end -->
+
 ## Known issues
 
 - **Some links and buttons in the built-in browser don't respond to a left click** (for example the Preview button in the WordPress editor). Click them with the **middle mouse button** instead, which opens them in a new tab. These are mostly links that open a new window.

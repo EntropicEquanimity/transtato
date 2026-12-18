@@ -1,3 +1,5 @@
+#[cfg(any(test, feature = "bench"))]
+pub mod bench;
 mod browser;
 mod db;
 mod engines;
