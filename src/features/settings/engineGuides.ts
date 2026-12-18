@@ -48,7 +48,7 @@ export const engineGuides: Record<string, EngineGuide> = {
       "Paste it below, press Test key, then Save and turn on.",
     ],
     fields: ["key", "model"],
-    defaults: { model: "gemini-3.8-flash" },
+    defaults: { model: "gemini-3.5-flash-lite" },
   },
   google_cloud: {
     cost: "First 500,000 characters a month are free; after that it is billed per character.",
