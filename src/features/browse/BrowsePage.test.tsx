@@ -12,6 +12,7 @@ vi.mock("@/lib/ipc", async (orig) => ({
   listBookmarks: vi.fn(),
   onBatchProgress: vi.fn(),
   saveGrab: vi.fn(),
+  saveGrabSummary: vi.fn(),
   stopGrab: vi.fn(),
   onBrowserTitle: vi.fn(),
   onBrowserUrl: vi.fn(),
@@ -28,10 +29,15 @@ vi.mock("@/lib/ipc", async (orig) => ({
 vi.mock("./TabStrip", () => ({ default: () => null }));
 vi.mock("./BookmarksBar", () => ({ default: () => null }));
 vi.mock("./BrowserToolbar", () => ({
-  default: ({ onGrab }: { onGrab: () => void }) => (
-    <button type="button" onClick={onGrab}>
-      Grab
-    </button>
+  default: ({ onGrab }: { onGrab: (kind: "chapter" | "summary") => void }) => (
+    <>
+      <button type="button" onClick={() => onGrab("chapter")}>
+        Grab
+      </button>
+      <button type="button" onClick={() => onGrab("summary")}>
+        Grab summary
+      </button>
+    </>
   ),
 }));
 
@@ -211,5 +217,24 @@ describe("BrowsePage pop-up", () => {
     expect(order).toEqual(["hide"]);
     releaseHide();
     await waitFor(() => expect(order[order.length - 1]).toBe("show"));
+  });
+});
+
+describe("BrowsePage summary grab", () => {
+  const summaryDone = { ...done, chapter: null, novelId: 5, splitParts: null } as unknown as GrabDone;
+
+  it("saves a known novel's page as its summary, never as a chapter", async () => {
+    vi.mocked(ipc.grab).mockResolvedValue(summaryDone);
+    vi.mocked(ipc.saveGrabSummary).mockResolvedValue({ id: 90, number: 0 } as never);
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Grab summary" }));
+    await waitFor(() => expect(ipc.saveGrabSummary).toHaveBeenCalledWith(5, summaryDone.result, null));
+    expect(ipc.grab).toHaveBeenCalledWith(true);
+    expect(ipc.saveGrab).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(ipc.toastShow).toHaveBeenLastCalledWith(
+        expect.objectContaining({ toast: expect.objectContaining({ kind: "saved", summary: true, chapterId: 90 }) }),
+      ),
+    );
   });
 });

@@ -129,12 +129,17 @@ describe("BrowserToolbar", () => {
     const props = setup(undefined, { batch: { done: 2, total: 5, finished: false } });
     await userEvent.click(screen.getByRole("button", { name: "Stop · 2 of 5" }));
     expect(props.onStop).toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Grab chapter" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Grab" })).toBeDisabled();
   });
 
-  it("Grab chapter calls onGrab", async () => {
+  it("Grab asks what the page is, then calls onGrab with the answer", async () => {
     const props = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Grab chapter" }));
-    expect(props.onGrab).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Grab" }));
+    expect(props.onGrab).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Chapter" }));
+    expect(props.onGrab).toHaveBeenLastCalledWith("chapter");
+    await userEvent.click(screen.getByRole("button", { name: "Grab" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Summary" }));
+    expect(props.onGrab).toHaveBeenLastCalledWith("summary");
   });
 });

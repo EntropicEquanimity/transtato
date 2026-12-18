@@ -12,6 +12,7 @@ import {
   onTabsChanged,
   onToastAction,
   saveGrab,
+  saveGrabSummary,
   setBrowserTop,
   showView,
   stopGrab,
@@ -49,6 +50,8 @@ export default function BrowsePage() {
   const [batch, setBatch] = useState<BatchProgress | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [assign, setAssign] = useState<GrabDone | null>(null);
+  // Whether the page waiting in the assign dialog is a summary rather than a chapter.
+  const [assignSummary, setAssignSummary] = useState(false);
   // A long chapter waiting for the split answer; `target` is set once its novel is known.
   const [pendingSplit, setPendingSplit] = useState<{
     done: GrabDone;
@@ -167,13 +170,20 @@ export default function BrowsePage() {
     [],
   );
 
-  const doGrab = useCallback(async () => {
+  const doGrab = useCallback(async (kind: "chapter" | "summary") => {
+    const asSummary = kind === "summary";
     setGrabbing(true);
     setToast(null);
     try {
-      const done = await grab();
+      const done = await grab(asSummary);
       if (done.verdict.kind === "garbled") {
         setToast({ kind: "garbled", reason: done.verdict.reason });
+      } else if (asSummary && done.novelId !== null) {
+        const saved = await saveGrabSummary(done.novelId, done.result, null);
+        showSaved(done, saved, done.novelTitle, true);
+      } else if (asSummary) {
+        setAssignSummary(true);
+        setAssign(done);
       } else if (done.chapter) {
         setToast({
           kind: "saved",
@@ -188,6 +198,7 @@ export default function BrowsePage() {
           target: { novelId: done.novelId, novelTitle: done.novelTitle, prefix: null },
         });
       } else {
+        setAssignSummary(false);
         setAssign(done);
       }
     } catch (e) {
@@ -212,6 +223,13 @@ export default function BrowsePage() {
       novelTitle = choice.title;
       prefix = choice.bookUrlPrefix;
     }
+    if (assignSummary) {
+      // Errors (garbled text) stay in the assign dialog.
+      const saved = await saveGrabSummary(novelId, assign.result, prefix);
+      setAssign(null);
+      showSaved(assign, saved, novelTitle || null, true);
+      return;
+    }
     if (assign.splitParts) {
       setPendingSplit({
         done: assign,
@@ -226,13 +244,19 @@ export default function BrowsePage() {
     showSaved(assign, chapter, novelTitle || null);
   }
 
-  function showSaved(done: GrabDone, chapter: { id: number; number: number }, novelTitle: string | null) {
+  function showSaved(
+    done: GrabDone,
+    chapter: { id: number; number: number },
+    novelTitle: string | null,
+    summary = false,
+  ) {
     setToast({
       kind: "saved",
       chapterId: chapter.id,
       chapterNumber: chapter.number,
       paragraphs: done.result.paragraphs.length,
       novelTitle,
+      summary,
     });
   }
 

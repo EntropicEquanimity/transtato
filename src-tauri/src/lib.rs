@@ -86,6 +86,7 @@ pub fn run() {
             grab::grab_next,
             grab::stop_grab,
             grab::save_grab,
+            grab::save_grab_summary,
             narration::narration_status,
             narration::narration_download,
             narration::narration_remove,

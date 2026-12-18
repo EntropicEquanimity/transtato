@@ -530,8 +530,17 @@ export function tabMove(id: number, index: number): Promise<TabInfo[]> {
 export function tabReopenClosed(): Promise<TabInfo | null> {
   return invoke("tab_reopen_closed");
 }
-export function grab(): Promise<GrabDone> {
-  return invoke("grab");
+/** `asSummary` grabs the page as the novel's summary: nothing is saved until `saveGrabSummary`. */
+export function grab(asSummary = false): Promise<GrabDone> {
+  return invoke("grab", { asSummary });
+}
+/** Saves a grab as the novel's one summary page (replaces the text of an existing one). */
+export function saveGrabSummary(
+  novelId: number,
+  result: GrabResult,
+  bookUrlPrefix: string | null
+): Promise<Chapter> {
+  return invoke("save_grab_summary", { novelId, result, bookUrlPrefix });
 }
 /** Saves a grab into a picked or new novel; `bookUrlPrefix` lets later grabs find the novel. */
 export function saveGrab(
