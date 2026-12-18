@@ -1,0 +1,662 @@
+{
+  "date": "2026-12-18",
+  "appVersion": "0.1.0",
+  "passages": {
+    "count": 15,
+    "chars": 3974
+  },
+  "glossaryTerms": 37,
+  "engines": [
+    {
+      "id": "google_free",
+      "model": "unofficial web endpoint",
+      "passagesOk": 15,
+      "passagesFailed": 0,
+      "errors": [],
+      "adherence": {
+        "kept": 149,
+        "total": 156
+      },
+      "quality": {
+        "accuracy": 2.4,
+        "fluency": 2.4,
+        "consistency": 2.8666666666666667,
+        "passagesJudged": 15
+      },
+      "latencyMs": {
+        "median": 53,
+        "total": 985
+      },
+      "tokens": {
+        "input": 0,
+        "output": 0
+      },
+      "costUsd": 0.0,
+      "costBasis": "free"
+    },
+    {
+      "id": "local",
+      "model": "qwen4-35b-a3b",
+      "passagesOk": 15,
+      "passagesFailed": 0,
+      "errors": [],
+      "adherence": {
+        "kept": 156,
+        "total": 156
+      },
+      "quality": {
+        "accuracy": 4.466666666666667,
+        "fluency": 4.733333333333333,
+        "consistency": 4.866666666666666,
+        "passagesJudged": 15
+      },
+      "latencyMs": {
+        "median": 30653,
+        "total": 449551
+      },
+      "tokens": {
+        "input": 6010,
+        "output": 9882
+      },
+      "costUsd": 0.0,
+      "costBasis": "free"
+    }
+  ],
+  "judge": {
+    "kind": "claude-cli",
+    "model": "claude-sonnet-5-5",
+    "costUsd": 0.2080225,
+    "unjudgedPassages": 0
+  },
+  "agreement": null,
+  "outputs": [
+    {
+      "passage": "01-sect-gate",
+      "engine": "google_free",
+      "paragraphs": [
+        "The morning fog has not cleared yet, and Shen Yan has been kneeling outside the mountain gate of Azure Firmament Sword Sect for two full hours. The stone steps were cold and his knees had long since lost all feeling, but he refused to move a step.",
+        "The outer disciple guarding the door yawned and came over and glanced at him: \"Boy, go back. With your Five Elements mixed spiritual roots, even if you kneel until next year, the sect will not take it away.\"",
+        "Shen Yan raised his head, his lips turned purple from the cold, but his voice was steady: \"Senior brother, the rules of the entrance examination clearly state that those who fail to pass the spiritual root can enter the Servants' Courtyard if they can kneel outside the mountain gate for three days. I just knelt for one night.\"",
+        "The disciple was stunned, as if he didn't expect that a young man from the mountains could even know this old rule that had not been used for hundreds of years. He was silent for a moment, took out half a piece of dry biscuit from his arms, and threw it in front of Shen Yan.",
+        "\"Eat.\" He turned around and lowered his voice, \"Don't die while I'm on duty.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "01-sect-gate",
+      "engine": "local",
+      "paragraphs": [
+        "The morning mist had not yet cleared when Shen Yan had already been kneeling outside the mountain gate of the Azure Firmament Sword Sect for a full two hours. The stone steps were freezing cold, and his knees had long since gone numb, but he wouldn't shift a single inch.",
+        "A gate-guarding outer sect disciple strolled over with a yawn and glanced at him. \"Kid, go home. With a jumbled five-element spiritual root like yours, you could kneel here until next year and the sect still wouldn't take you.\"",
+        "Shen Yan raised his head. His lips were purple from the cold, but his voice was steady. \"Senior Brother, the rules for the entrance trial are clearly written: those whose spiritual roots fail may enter the Servants' Courtyard if they kneel outside the mountain gate for three full days. I've only been kneeling one night.\"",
+        "The disciple blinked, clearly not expecting some rustic farm boy to even know an old rule nobody had invoked in a hundred years. He was silent for a moment, then dug half a dry flatbread out of his robe and tossed it down in front of Shen Yan.",
+        "\"Eat it.\" He turned away, his voice dropping lower. \"Just don't die on my watch.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 5,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "02-chores",
+      "engine": "google_free",
+      "paragraphs": [
+        "Life in the Servants' Courtyard was harder than Shen Yan imagined. I get up at Yin hour every day, carry water, chop firewood, and clean the alchemy room. I can't rest until Hai hour.",
+        "The fat boy who lived in the same room was named Qian Duoduo. His family ran a pawn shop. It cost him three hundred yuan of low-grade spirit stone to get him into the sect. As he gnawed on the chicken legs, he lowered his voice and said, \"Brother Shen, have you heard? There will be a competition in the outer sect next month, and the top ten will be able to enter the Scripture Pavilion and choose a skill.\"",
+        "\"Can handyman disciples also participate?\" The ax in Shen Yan's hand stopped in mid-air.",
+        "\"Yes, yes, but you are only on the second floor of Qi Refining now.\" Qian Duoduo counted with his greasy fingers, \"The worst of the group at the outer gate is also on the sixth floor of Qi Refining, and Pei Jinglan has already reached the ninth floor of Qi Refining, only one step away from the Foundation Establishment. If you go up there, aren't you going to die?\"",
+        "Shen Yan said nothing, the ax fell heavily, and the wood split into two."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 3,
+        "fluency": 3,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "02-chores",
+      "engine": "local",
+      "paragraphs": [
+        "Life in the Servants' Courtyard was harder than Shen Yan had imagined. He was up at the hour of the Tiger every morning—hauling water, chopping firewood, sweeping out the pill chamber—and didn't get to rest until the hour of the Boar.",
+        "The fat boy sharing his room was Qian Duoduo, whose family ran a pawnshop. It had cost them three hundred low-grade spirit stones to shove him inside the sect. He gnawed on a chicken leg and dropped his voice. \"Brother Shen, have you heard? The Outer Sect Grand Tournament next month—the top ten get to choose a cultivation technique from the Scripture Pavilion.\"",
+        "\"Chore disciples can enter too?\" The axe in Shen Yan's hand froze in midair.",
+        "\"They can, but you're only Qi Refining second layer.\" Qian Duoduo counted it off on his greasy fingers. \"The worst of the outer disciples is still at sixth layer, and Pei Jinglan's already at ninth—he's one step from Foundation Establishment. You step into that ring, isn't that just suicide?\"",
+        "Shen Yan said nothing. The axe fell hard, and the log split cleanly in two."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 5,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "03-old-sword",
+      "engine": "google_free",
+      "paragraphs": [
+        "Hidden under the abandoned well in the back mountain is a rusty broken sword. As soon as Shen Yan's fingers touched the hilt of the sword, the pitiful spiritual energy in his dantian surged out like a dam bursting.",
+        "He was shocked and wanted to let go, but his fingers seemed to have grown on the sword.",
+        "\"Three hundred years.\" An old voice sounded in his sea of consciousness, \"Finally, a little guy who can hear me speaks.\"",
+        "\"Who is Senior?\" Shen Yan endured the severe pain in Meridian and asked through gritted teeth.",
+        "\"My name was Hanyuan when I was alive, and this sword was called Frostcry.\" The voice paused, with a bit of self-mockery, \"As for whether I am good or evil, when you live to the Golden Core stage, someone will naturally tell you. Now, remember, the first turn of Nine Turns Cold Abyss Art, I will only read it once.\"",
+        "The cold mantras were hammered into his mind word by word, and the well water silently turned to ice under his feet."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 3,
+        "fluency": 2,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "03-old-sword",
+      "engine": "local",
+      "paragraphs": [
+        "Hidden beneath the abandoned well at the back of the mountain was a heavily rusted, broken sword. The instant Shen Yan's fingers touched the hilt, that pitiful scrap of spiritual energy in his dantian came surging out like a burst dam.",
+        "His face drained of blood. He tried to let go, but his five fingers seemed to have grown into the sword itself.",
+        "\"Three hundred years.\" An aged voice echoed inside his sea of consciousness. \"At last, a little one who can hear this old man speak.\"",
+        "\"Senior, who are you?\" Shen Yan asked through gritted teeth, forcing down the searing pain in his meridians.",
+        "\"In my lifetime, my Daoist title was Hanyuan, and this sword is called Frostcry.\" The voice paused, laced with a hint of self-mockery. \"As for whether this old man was righteous or wicked, once you live long enough to reach the Golden Core realm, someone will be glad to tell you. For now, mark this well — the first turn of the Nine Turns Cold Abyss Art. I will only recite it once.\"",
+        "The cold verses drove into his mind one word at a time, while the well water at his feet silently froze over."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 5,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "04-senior-sister",
+      "engine": "google_free",
+      "paragraphs": [
+        "Wen Zhaoxue is the chief disciple of Listening Snow Peak, a nineteen-year-old Foundation Establishment, and no one in the entire Azure Firmament Sword Sect does not know her.",
+        "So when the notoriously cold senior sister stopped at the entrance of the Servants' Courtyard, everyone in the courtyard froze. The chicken drumstick in Qian Duoduo's hand fell to the ground with a clatter.",
+        "\"Who is Shen Yan?\" she asked.",
+        "Shen Yan put down the bucket and stepped forward to salute: \"Sister, I am.\"",
+        "Wen Zhaoxue looked at him for a long time, and finally his eyes fell on the hilt of the sword wrapped in rags around his waist. He frowned slightly: \"It was so cold in the back mountain last night, but what did you do?\"",
+        "\"Senior sister, I have been meditating in the house last night.\"",
+        "She looked at him quietly, as if she was reading a lie that wasn't very clever. After a long time, she said calmly: \"Don't blink when you lie. After the competition, come to Listening Snow Peak to meet me.\""
+      ],
+      "missedTerms": [
+        "师姐"
+      ],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "04-senior-sister",
+      "engine": "local",
+      "paragraphs": [
+        "Wen Zhaoxue was the head disciple of Listening Snow Peak. She had reached Foundation Establishment at nineteen, and there was no one in the entire Azure Firmament Sword Sect who didn't know her name.",
+        "So when this famously aloof Senior Sister came to a stop at the entrance of the Servants' Courtyard, everyone inside froze in place. The chicken leg in Qian Duoduo's hand slipped from his fingers and plopped onto the ground.",
+        "\"Who is Shen Yan?\" she asked.",
+        "Shen Yan set down his water bucket, stepped forward, and gave her a bow. \"Senior Sister, that's me.\"",
+        "Wen Zhaoxue sized him up for a long while, until her gaze finally settled on the rag-wrapped sword hilt at his waist. Her brows drew together slightly. \"Last night, the cold qi of the back mountain pierced the sky. Was that your doing?\"",
+        "\"To answer Senior Sister, this disciple sat in meditation in his room the whole of last night.\"",
+        "She regarded him in silence, as though she were looking at a very poorly told lie. Then, after a long pause, she said flatly, \"Don't blink when you lie. After the grand competition, come to Listening Snow Peak and see me.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 5,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "05-rival",
+      "engine": "google_free",
+      "paragraphs": [
+        "Pei Jinglan and four followers stopped in the middle of the path, playing with a cyan storage bag in his hand. Shen Yan recognized it at a glance, it was Qian Duoduo's thing.",
+        "\"I heard that Senior Sister Wen came to see you in person?\" Pei Jinglan smiled kindly, \"A waste with five spiritual roots, is he worthy of letting her take another look?\"",
+        "\"Give him the bag back.\"",
+        "\"Okay.\" Pei Jinglan threw the storage bag on the ground and stepped on it. \"Kneel down, crawl under my crotch, and make a vow to never go to Listening Snow Peak again. I'll pay you back this bag of spirit stones.\"",
+        "Qian Duoduo huddled under the tree with a bruised nose and a swollen face, shaking his head at him desperately.",
+        "Shen Yan was silent for a long time, then suddenly smiled: \"Senior Brother Pei, Article 7 of the sect rules states that anyone who seizes the property of a fellow sect will be deprived of three years of service. Elder Zhou of the Enforcement Hall is behind you at this moment.\"",
+        "Pei Jinglan's expression suddenly changed and he turned around suddenly, but there was no one behind him. When I turned around again, the storage bag was gone."
+      ],
+      "missedTerms": [
+        "心魔"
+      ],
+      "scores": {
+        "accuracy": 3,
+        "fluency": 3,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "05-rival",
+      "engine": "local",
+      "paragraphs": [
+        "Pei Jinglan stood in the middle of the narrow path with four lackeys in tow, lazily toying with a pale-green storage pouch in one hand. Shen Yan recognized it at a glance—that was Qian Duoduo's.",
+        "\"I hear Senior Sister Wen went looking for you in person?\" Pei Jinglan's smile was perfectly amicable. \"A piece of trash with five spiritual roots—does he even deserve one extra glance from you?\"",
+        "\"Give the pouch back to him.\"",
+        "\"Sure.\" Pei Jinglan tossed the storage pouch onto the ground and planted his foot on it. \"Kneel down, crawl through my legs, and swear an inner demon oath that you'll never set foot on Listening Snow Peak again. Then I'll return every last spirit stone in this pouch.\"",
+        "Bruised and swollen, Qian Duoduo curled up beneath a tree, shaking his head at him desperately.",
+        "Shen Yan was silent for a long moment, then suddenly smiled. \"Senior Brother Pei, Article Seven of the sect rules: anyone who seizes a fellow disciple's property by force forfeits three years of sect provisions. Elder Zhou of the Enforcement Hall is standing right behind you.\"",
+        "Pei Jinglan's face changed. He spun around—no one there. When he turned back, the storage pouch was gone."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "06-breakthrough",
+      "engine": "google_free",
+      "paragraphs": [
+        "Just after midnight, Shen Yan sat cross-legged by the abandoned well and put the last Qi Gathering Pill into his mouth.",
+        "The power of the medicine exploded in his belly, turning into a scorching torrent that rushed along the meridian. He did not dare to neglect, and immediately activated Nine Turns Cold Abyss Art, suppressing the fire inch by inch with cold air.",
+        "One Sunday, two Sundays, three Sundays.",
+        "\"Concentrate on guarding one!\" Hanyuan's voice suddenly became stern, \"When the spiritual energy enters the dantian, don't be greedy for too much. Your foundation is too thin, you will become fat in one bite, and the meridian will break every inch!\"",
+        "The sweat condensed into frost as soon as it seeped through the skin. I don't know how long it took, but suddenly there was a soft sound inside my body, as if something was broken.",
+        "Qi Refining three floors. Qi Refining four floors. The spiritual energy still showed no intention of stopping.",
+        "When the sky turned white, Shen Yan opened his eyes and exhaled a mouthful of white mist. The white mist shot straight out three feet, making a small crater in the bluestone in front of him.",
+        "Qi Refining six floors."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "06-breakthrough",
+      "engine": "local",
+      "paragraphs": [
+        "Just past midnight, Shen Yan sat cross-legged beside the abandoned well and popped the last Qi Gathering Pill into his mouth.",
+        "The medicinal power detonated in his belly, turning into a scorching torrent that came crashing and surging along his meridians. He didn't dare slacken—not for a moment did he let the Nine Turns Cold Abyss Art stall, drawing cold qi to smother that blaze inch by inch.",
+        "One circulation. Two circulations. Three.",
+        "\"Concentrate your spirit, hold to the one!\" Hanyuan's voice suddenly turned stern. \"The spiritual energy flows into your dantian—do not be greedy for more. Your foundation is far too thin. If you try to swallow the whole pig in one bite, your meridians will snap to pieces!\"",
+        "The sweat that seeped from his skin froze into frost before it could gather. He had no idea how much time passed when a faint sound suddenly rang out inside his body, as though something had shattered.",
+        "Qi Refining, third layer. Qi Refining, fourth layer. The spiritual energy showed no sign of stopping.",
+        "When the edge of the sky finally began to pale with the color of fish belly, Shen Yan opened his eyes and exhaled a mouthful of white mist. It shot straight out three feet and punched a small crater in the bluestone before him.",
+        "Qi Refining, sixth layer."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 5,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "07-tournament",
+      "engine": "google_free",
+      "paragraphs": [
+        "\"Next game, Servants' Courtyard Shen Yan, outer court Zhao Tieshan!\"",
+        "As soon as the deacon finished speaking, the audience burst into laughter. Zhao Tieshan was eight feet tall, carrying a pair of fine iron sledgehammers, and the aura of the seventh level of Qi Refining pressed over him unabashedly.",
+        "\"Junior brother, it's not too late to admit defeat now.\" He grinned, \"My hammer doesn't have an eye.\"",
+        "Shen Yan cupped his fists and said, \"Senior Brother Zhao, please give me some advice.\"",
+        "The gong rang, and the sledge hammer hit the head against the sound of the wind. Shen Yan made a mistake with his foot and used the Drifting Cloud Step. His whole figure was like a leaf blown by the wind, almost floating out of the shadow of the hammer.",
+        "One hammer, two hammers, three hammers. The bluestone tabletop was smashed into pieces, but he still didn't draw his sword.",
+        "It wasn't until Zhao Tieshan's breath froze that Shen Yan suddenly stepped forward, pointed like a sword, and lightly touched the three inches in front of the opponent's throat.",
+        "The sword edge condensed by the cold air prevented Zhao Tieshan from moving."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "07-tournament",
+      "engine": "local",
+      "paragraphs": [
+        "\"Next match — Shen Yan of the Servants' Courtyard, versus Zhao Tieshan of the Outer Gate!\"",
+        "The instant the steward's words fell, the crowd below erupted in laughter. Zhao Tieshan stood eight feet tall, a pair of solid iron hammers in hand, the aura of the seventh layer of Qi Refining bearing down on him without the slightest attempt to hide it.",
+        "\"Little Junior Brother, it's still not too late to surrender.\" He spread into a grin. \"And these hammers of mine don't discriminate.\"",
+        "Shen Yan cupped his fists. \"Senior Brother Zhao, I humbly ask for your instruction.\"",
+        "The bronze gong sounded, and the hammers came crashing down overhead, slicing the air. Shen Yan shifted his stance and unleashed the Drifting Cloud Step — his whole body became like a leaf lifted on the wind, drifting free of the hammer's shadow by the narrowest margin.",
+        "One hammer. Two. Three. Blows tore across the bluestone platform and shards went flying, yet he never once drew his sword.",
+        "Only when Zhao Tieshan's breath hitched did Shen Yan suddenly close the distance, two fingers extended like a blade, tapping lightly to a point three inches before the man's throat.",
+        "The sword's edge that had condensed from pure cold left Zhao Tieshan unable to move so much as a finger."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 4,
+        "consistency": 4
+      }
+    },
+    {
+      "passage": "08-pavilion",
+      "engine": "google_free",
+      "paragraphs": [
+        "There are seven floors in the Scripture Pavilion, and outer disciples are only allowed to choose on the first floor.",
+        "The person guarding the pavilion was an old man who was blind in one eye. He leaned on a wicker chair and dozed all day long. When Shen Yan handed over the token, he didn't even raise his eyelids.",
+        "\"One stick of incense.\" The old man said, \"You are only allowed to take one copy, and you are not allowed to copy or fold the pages.\"",
+        "Most of the exercises on the shelf are popular products, such as \"Changchun Gong\", \"Iron Cloth Shirt\" and \"Wind Control Technique\", and the covers are all ruffled. Shen Yan walked to the far corner and saw a thin book under the table leg. There was not a word on the cover.",
+        "\"Boy, take that book.\" Hanyuan suddenly said.",
+        "\"Senior, this is the foot of the table.\"",
+        "\"Idiot. This is a method of cultivating incomplete spiritual consciousness. There are no more than two people in the entire Azure Firmament Sword Sect who know it.\"",
+        "Shen Yan bent down and just took out the book when he heard the creak of the wicker chair behind him. The blind old man opened his only remaining eye."
+      ],
+      "missedTerms": [
+        "神识"
+      ],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 2
+      }
+    },
+    {
+      "passage": "08-pavilion",
+      "engine": "local",
+      "paragraphs": [
+        "The Scripture Pavilion had seven floors in total, and outer disciples were only allowed to make their selections on the first.",
+        "The old man guarding the pavilion had lost one eye and spent the whole day dozing in a wicker chair. When Shen Yan handed over his token, the old man didn't so much as lift his eyelids.",
+        "\"One stick of incense,\" the old man said. \"One volume only. No copying, no folding down the pages.\"",
+        "Most of the cultivation methods on the shelves were common fare—*Everlasting Spring Art*, *Iron Shirt*, *Wind-Riding Technique*—their covers frayed fuzzy from handling. Shen Yan walked over to the farthest corner and spotted a thin little booklet being used to prop up a table leg. There wasn't a single character on its cover.",
+        "\"Kid, take that one,\" Hanyuan said suddenly.",
+        "\"Senior, that's just there to prop up the table.\"",
+        "\"Fool. That is a damaged method for cultivating divine sense. In the whole Azure Firmament Sword Sect, fewer than two people could recognize it.\"",
+        "Shen Yan bent down, and the instant he slid the booklet free, the wicker chair creaked behind him. The one-eyed old man opened the only eye he had left."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "09-master",
+      "engine": "google_free",
+      "paragraphs": [
+        "The top of Listening Snow Peak is covered with snow all year round. When Shen Yan followed Wen Zhaoxue into the main hall, a white-haired woman was making tea.",
+        "\"Master, we've brought it here.\" Wen Zhaoxue bowed his head and said.",
+        "Master Heming didn't look back, he just pushed a cup of tea to the futon opposite: \"Sit down.\"",
+        "The pressure of the Nascent Soul monk was not deliberately released, but Shen Yan still felt it was difficult to breathe. He knelt down and held the teacup in both hands, not daring to take a sip.",
+        "\"Hanyuan is my great-uncle.\" Master Heming said slowly, \"Three hundred years ago, he betrayed the sect, fell into the devil's path, and killed seventeen members of the same sect with his own hands. Did he tell you about this?\"",
+        "Shen Yan's hand shook and tea splashed on the back of his hand. In the sea of ​​consciousness, the usually talkative voice was eerily silent this time.",
+        "\"Disciple doesn't know.\"",
+        "\"Now you know.\" She raised her eyes, \"Worship me as your teacher, or let him die, it's your choice.\""
+      ],
+      "missedTerms": [
+        "鹤鸣真人",
+        "鹤鸣真人",
+        "识海"
+      ],
+      "scores": {
+        "accuracy": 3,
+        "fluency": 3,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "09-master",
+      "engine": "local",
+      "paragraphs": [
+        "Listening Snow Peak was capped with snow all year round. When Shen Yan followed Wen Zhaoxue into the great hall, a white-haired woman was brewing tea.",
+        "\"Master, I've brought him.\" Wen Zhaoxue bowed her head.",
+        "Daoist Heming did not turn around. She merely pushed a cup of tea toward the cushion across from her. \"Sit.\"",
+        "No pressure had been deliberately released by the Nascent Soul cultivator, yet Shen Yan still found it hard to breathe. He knelt properly, cupped the tea bowl in both hands, and didn't dare take a single sip.",
+        "\"Hanyuan is my grand-uncle-master,\" Daoist Heming said slowly. \"Three hundred years ago, he betrayed the sect, fell to the demonic path, and slaughtered seventeen of his own fellow disciples with his own hands. Did he ever tell you about that?\"",
+        "Shen Yan's hand trembled, and tea splashed onto the back of it. In his sea of consciousness, that usually chatty voice fell silent in a way that was terrifying.",
+        "\"This disciple did not know.\"",
+        "\"Now you do.\" She lifted her eyes. \"Either take me as your master, or go die with him. The choice is yours.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 4,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "10-herb-valley",
+      "engine": "google_free",
+      "paragraphs": [
+        "The trial in Myriad Herb Valley lasted for seven days. Disciples of each sect entered and exited with jade slips and were responsible for their own life and death.",
+        "\"Shen Fellow Daoist, wait a minute.\" The speaker was a girl carrying a medicine basket, who called herself Su Banxia from Myriad Herb Valley. She pointed to the seemingly calm water pool in front of her, \"There is a Crimson-Eyed Black Python in the bottom of the pool, which is equivalent to the cultivation level of the later Foundation Establishment. If you go over like this, I'm afraid not even the bones will be left.\"",
+        "\"Miss Su, do you want that asparagus plant by the pond?\"",
+        "The girl's eyes lit up: \"Fellow Daoist is indeed a sensible person. The grass belongs to me, and the python pill belongs to you, how about it?\"",
+        "\"The python pill belongs to me, and the python skin also belongs to me.\"",
+        "\"Deal.\" Su Banxia agreed readily and took out three black pills from the medicine basket. \"These are realgar thunder pills. Throw them into the water and it will be enough for it to drink a pot. But the ugly words are ahead. If it goes crazy, I will run away first.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "10-herb-valley",
+      "engine": "local",
+      "paragraphs": [
+        "The trial in Myriad Herb Valley lasted seven days; disciples from every sect came and went by jade slip, their lives their own burden.",
+        "\"Fellow Daoist Shen, hold on a moment.\" The one speaking was a girl with a herb basket on her back, who gave her name as Su Banxia of Myriad Herb Valley. She pointed toward the seemingly still pool ahead. \"There's a Crimson-Eyed Black Python coiled along the bottom, cultivation on par with late Foundation Establishment. If you walk in like that, you won't have so much as a bone left.\"",
+        "\"Miss Su is after that Dragon Whisker Grass by the pool's edge, isn't she?\"",
+        "The girl's eyes lit up. \"Fellow Daoist really is a man who knows his business. The grass is mine, the python's pill is yours—how's that?\"",
+        "\"The pill is mine, and the python's hide as well.\"",
+        "\"Deal.\" Su Banxia agreed without hesitation, fishing three pitch-black pills out of her basket. \"These are Realgar Thunder Pills—toss one in the water and it'll be more than that thing can handle. But let's get the unpleasant part out in the open: if it goes berserk, I'm running first.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "11-python-fight",
+      "engine": "google_free",
+      "paragraphs": [
+        "The water surface exploded, and Crimson-Eyed Black Python leaned out half of its body, which was three points thicker than the palace pillars. The blood-red vertical pupils locked tightly on the two people on the shore.",
+        "\"Run!\" Su Banxia shouted loudly and ran faster than she shouted.",
+        "The python's tail swept over and three ancient pines were broken by their roots. Shen Yan used the Drifting Cloud Step to retreat more than ten feet, but his chest was still hurt by the strong wind.",
+        "Frostcry sword unsheathed.",
+        "Cold light flashed from the broken sword, and a two-foot ice edge suddenly appeared. He took a deep breath, poured all the spiritual energy in his dantian into the sword, and rushed forward towards the bloody mouth.",
+        "\"Seven inches!\" Hanyuan shouted in his sea of consciousness, \"Its scales are harder than black iron, only the reverse scales below the seven inches are soft!\"",
+        "The moment the sword edge sank into his flesh, hot python blood spurted all over him. The giant python rolled wildly and threw him against the stone wall.",
+        "Shen Yan's eyes turned dark, but his hand never let go of the sword hilt."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 3,
+        "fluency": 3,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "11-python-fight",
+      "engine": "local",
+      "paragraphs": [
+        "The water exploded upward. The Crimson-Eyed Black Python lunged out, half its body clear of the surface and thicker than the pillars of the hall. Blood-red vertical slits locked onto the two figures on the shore.",
+        "\"Run!\" Su Banxia screamed at the top of her lungs—then took off faster than she'd screamed.",
+        "The tail swept down and three ancient pines snapped off at the roots. Shen Yan used the Drifting Cloud Step to retreat more than ten zhang, and even then the blast of force left his chest stinging.",
+        "Frostcry left its sheath.",
+        "Cold light guttered along the broken blade, forcing two feet of icy edge out of nothing. He drew a deep breath, poured every last trace of spiritual energy from his dantian into the sword, and charged straight into that blood-soaked maw.",
+        "\"The seven inches!\" Hanyuan bellowed inside his sea of consciousness. \"Its scales are harder than black iron—the only soft spot is that patch of reversed scale just below the seven inches!\"",
+        "The moment the blade sank into flesh, scalding python blood drenched him. The great serpent thrashed wildly and hurled him against the cliff face.",
+        "Shen Yan's vision went black, but his hand never loosened on the hilt."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "12-auction",
+      "engine": "google_free",
+      "paragraphs": [
+        "The auction in Fangshi is held underground, and everyone entering the venue wears a mask to hide their breath.",
+        "\"The next lot is a Foundation Establishment Pill. The base price is 800 low-grade spirit stones. Each increase in price must not be less than 50.\"",
+        "Before the words on the stage were finished, a lazy voice came from the box on the second floor: \"Two thousand.\"",
+        "The whole place fell silent. Qian Duoduo took a breath and tugged on Shen Yan's sleeve: \"They are from Blood Fiend Gate. Let's stop arguing. If we mess with these lunatics, we won't even find the corpse after leaving the city.\"",
+        "Shen Yan touched the storage bag in his arms. The money he got from selling python skins and python guts, plus the money lent to him by Qian Duoduo, totaled 2,300 spirit stones. He is only one step away from the consummation of Qi Refining. If he misses this one, he doesn’t know what year or month he will have to wait for next time.",
+        "He slowly raised the wooden sign in his hand.",
+        "\"Two thousand one.\"",
+        "The window on the second floor was opened a crack, and a pale hand rested on the window sill, with nails as red as if they had just been dipped in blood."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 3,
+        "fluency": 3,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "12-auction",
+      "engine": "local",
+      "paragraphs": [
+        "The auction in the market district was held underground, and everyone who entered wore a mask that concealed their aura.",
+        "\"The next lot—a single Foundation Establishment Pill. Starting bid, eight hundred low-grade spirit stones. No increment less than fifty.\"",
+        "The announcer on the stage hadn't even finished when a lazy voice drifted down from a private box on the second floor. \"Two thousand.\"",
+        "The whole hall went silent. Qian Duoduo sucked in a sharp breath and tugged on Shen Yan's sleeve. \"That's one of the Blood Fiend Gate. Let's not bid. Pick a fight with those lunatics and once we're out of the market, they won't even leave a corpse for us to find.\"",
+        "Shen Yan touched the storage pouch at his chest. Between the money from selling the python skin and python gallbladder and what Qian Duoduo had lent him, he had two thousand three hundred spirit stones to his name. He was only one thin sliver of a wall away from Qi Refining perfection—miss this pill, and who knew what year, what month the next chance would come.",
+        "He slowly raised the wooden paddle in his hand.",
+        "\"Two thousand one.\"",
+        "The window on the second floor was pushed open a sliver, and a pale hand came to rest on the sill, its nails red as though they had just been dipped in blood."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 4,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "13-inner-demon",
+      "engine": "google_free",
+      "paragraphs": [
+        "The final level of Foundation Establishment is the inner demons.",
+        "When Shen Yan opened his eyes, he found that he was back in the small dilapidated village. The pot on the stove was still steaming, and his mother was sewing a patched winter coat with her back to him.",
+        "\"A Yan is back?\" She didn't look back, \"It's cold outside, don't leave anymore. There's no such thing as immortality, there's no such thing as the warmth of home.\"",
+        "He stood at the door and didn't move for a long time. He knew it was false. His mother died when he was eight years old, from a cold that had no money for treatment.",
+        "But the color of the winter coat, her habit of raising the end of her voice when speaking, and even the missing corner of the earthenware pot next to the stove were all exactly the same.",
+        "\"Mom.\" His voice was hoarse, \"I'll leave as soon as the clothes are sewn.\"",
+        "The needle in mother's hand stopped. After a while, she sighed softly: \"Idiot.\"",
+        "The house faded away bit by bit like an ink painting washed with water."
+      ],
+      "missedTerms": [
+        "沈砚"
+      ],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 3,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "13-inner-demon",
+      "engine": "local",
+      "paragraphs": [
+        "The final gate of Foundation Establishment was the inner demon.",
+        "When Shen Yan opened his eyes, he found himself back in that run-down little village. The pot on the stove was still steaming, and his mother sat with her back to him, stitching a patched winter coat.",
+        "\"A-Yan, you're home?\" She didn't turn around. \"It's cold outside—don't go wandering off again. What immortal sect, what long life—nowhere is as warm as home.\"",
+        "He stood in the doorway and didn't move for a very, very long time. He knew it was fake. His mother had died the year he turned eight, of a bout of cold that no one had the money to treat.",
+        "And yet the color of that winter coat, the way her voice lifted at the end of a sentence, even the chipped clay jar beside the stove—all of it was flawless to the last detail.",
+        "\"Mother.\" His voice came out hoarse. \"Finish the sewing, and I'll go.\"",
+        "The needle in her hand stopped. After a long while, she let out a soft sigh. \"Foolish child.\"",
+        "The room faded away, bit by bit, like an ink painting washed through with water."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 5,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "14-blood-fiend",
+      "engine": "google_free",
+      "paragraphs": [
+        "When the Blood Fiend Gate attacked the Azure Firmament Sword Sect at night, the mountain guarding formation only lasted less than half an hour.",
+        "\"Where is the Sect Master?\" Zhou Elder was covered in blood and kicked open the door of the meeting hall. \"The east formation was destroyed from the inside. There is an insider!\"",
+        "No one answered him. The Sect Master has been in seclusion for three years to attack the gods, and the few elders who can take charge are currently working on their own.",
+        "Wen Zhaoxue stood in front of the mountain gate with his sword in hand, his white clothes already dyed red. Behind her were hundreds of outer disciples and servants who had no time to evacuate.",
+        "\"Senior sister, your spiritual power is almost exhausted.\" Shen Yan took a step forward and stood in front of her, \"Take them from the back mountain and leave this place to me.\"",
+        "\"You're a new member of Foundation Establishment. What can you do to stop me?\"",
+        "Shen Yan did not look back, but just untied the rag wrapped around the sword hilt.",
+        "\"Block it with your life.\" He paused and added, \"By the way, use the little wealth saved by a three hundred-year-old Senior.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 3
+      }
+    },
+    {
+      "passage": "14-blood-fiend",
+      "engine": "local",
+      "paragraphs": [
+        "When the Blood Fiend Gate raided the Azure Firmament Sword Sect under cover of night, the mountain protection array held for less than half an hour.",
+        "\"Where is the Sect Master?\" Elder Zhou, blood streaming all over him, kicked the doors of the council hall open. \"The eastern array eye was destroyed from the inside — we have a mole!\"",
+        "No one answered him. The Sect Master had been in closed-door cultivation for three years now, trying to break through to the Divine Transformation realm, and the few elders capable of making decisions were all busy fighting for their own lives.",
+        "Wen Zhaoxue stood before the mountain gate with her sword raised, her white robes long since soaked red. Behind her were several hundred outer sect disciples and menial servants who hadn't been able to withdraw in time.",
+        "\"Senior Sister, your spiritual power is nearly spent.\" Shen Yan stepped up and put himself in front of her. \"Take them out through the back mountain. I'll handle this.\"",
+        "\"You've barely reached Foundation Establishment — what do you think you'll block them with?\"",
+        "Shen Yan didn't even turn his head. He simply untied the ragged cloth wrapped around the sword's hilt.",
+        "\"My life,\" he said. Then, after a pause, he added, \"And, while I'm at it, that little pile of savings a three-hundred-year-old Senior scraped together.\""
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 5,
+        "fluency": 5,
+        "consistency": 5
+      }
+    },
+    {
+      "passage": "15-aftermath",
+      "engine": "google_free",
+      "paragraphs": [
+        "Three months later, Shen Yan met Pei Jinglan in the dungeon of Enforcement Hall.",
+        "The former high-spirited leader of the outer sect was now huddled in the corner with his soul chain pierced through his bones. Hearing the footsteps, he slowly raised his head. After seeing the person clearly, he suddenly laughed softly.",
+        "\"Elder Shen, so majestic.\"",
+        "\"My guest, Elder, it's just a false name.\" Shen Yan sat down outside the cell door and handed in a bottle of wine. \"You destroyed the formation. What did Blood Fiend Gate promise you?\"",
+        "Pei Jinglan stared at the pot of wine for a long time without reaching out.",
+        "\"A pill that can wash away impurities.\" His voice was so soft that it was almost inaudible. \"Do you think the Tianling Root is great? My Spiritual Root is fake. My father spent half his life savings and used secret medicine to force it out. If I don't clean it in two years, I will be a useless person.\"",
+        "Shen Yan was silent. He suddenly remembered the morning when he knelt outside the mountain gate."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 2,
+        "fluency": 2,
+        "consistency": 2
+      }
+    },
+    {
+      "passage": "15-aftermath",
+      "engine": "local",
+      "paragraphs": [
+        "Three months later, Shen Yan met Pei Jinglan in the dungeon beneath the Enforcement Hall.",
+        "The once-dashing number one of the outer disciples now had spirit-locking chains run through his shoulder blades, curled up in the corner with matted hair and a filched, hollowed face. At the sound of footsteps he slowly raised his head, and once he made out who it was, he let out a sudden low laugh.",
+        "\"Elder Shen. Quite the imposing presence you've got.\"",
+        "\"A Guest Elder—nothing more than an empty title.\" Shen Yan sat down outside the cell bars and passed a jar of wine through to him. \"You were the one who destroyed the array's core. What did the Blood Fiend Gate promise you?\"",
+        "Pei Jinglan stared at that jar of wine for a long while. He didn't reach for it.",
+        "\"A single pill that can wash away impurities.\" His voice was so faint it could barely be heard. \"Do you think having a heavenly spiritual root makes you so special? Mine is fake. My father spent half his life's savings on secret medicines, forcing it out of me by brute force. If it isn't cleansed within two more years, I'll be nothing but a useless husk.\"",
+        "Shen Yan fell silent. He suddenly remembered that morning when he knelt outside the mountain gate."
+      ],
+      "missedTerms": [],
+      "scores": {
+        "accuracy": 4,
+        "fluency": 4,
+        "consistency": 4
+      }
+    }
+  ],
+  "pricesAsOf": "2026-12-18",
+  "stopped": null
+}
