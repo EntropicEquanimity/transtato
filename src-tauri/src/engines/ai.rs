@@ -1,12 +1,17 @@
 //! Shared logic for the AI engines (Gemini, Claude, OpenAI-compatible).
 
 use std::future::Future;
+use std::time::Duration;
 
 use super::prompt::{numbered, parse_numbered};
 use super::{EngineError, GlossEntry, TranslateRequest};
 
 /// Roughly how much text one AI request carries.
 pub const AI_CHARS_PER_REQUEST: usize = 6000;
+
+/// How long one AI request may take. A full request is a few thousand output tokens,
+/// which outlasts the shared client's default.
+pub const AI_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub fn system_instruction(req: &TranslateRequest) -> String {
     let mut out = format!(

@@ -52,7 +52,7 @@ impl Engine for Gemini {
                     "systemInstruction": {"parts": [{"text": system}]},
                     "contents": [{"role": "user", "parts": [{"text": user}]}],
                 });
-                let v = http::send_json(http::client().post(url).json(&body)).await?;
+                let v = http::send_json(http::client().post(url).timeout(ai::AI_TIMEOUT).json(&body)).await?;
                 let parts = v
                     .pointer("/candidates/0/content/parts")
                     .and_then(|p| p.as_array())

@@ -1,6 +1,8 @@
 //! OpenAI-style chat completions. One implementation, four presets:
 //! OpenAI, DeepSeek, OpenRouter and a local server (Ollama, LM Studio, llama.cpp).
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use serde_json::json;
 
@@ -15,21 +17,23 @@ pub struct OpenAiCompat {
     needs_key: bool,
     color: &'static str,
     free_note: &'static str,
+    timeout: Duration,
+    max_chars: usize,
 }
 
 impl OpenAiCompat {
     pub fn openai() -> Self {
-        Self { id: "openai", name: "OpenAI", default_base: "https://api.openai.com/v1", needs_key: true, color: "#E57AA8", free_note: "Paid. You pay for what you translate." }
+        Self { id: "openai", name: "OpenAI", default_base: "https://api.openai.com/v1", needs_key: true, color: "#E57AA8", free_note: "Paid. You pay for what you translate.", timeout: ai::AI_TIMEOUT, max_chars: ai::AI_CHARS_PER_REQUEST }
     }
     pub fn deepseek() -> Self {
-        Self { id: "deepseek", name: "DeepSeek", default_base: "https://api.deepseek.com/v1", needs_key: true, color: "#8E9AFF", free_note: "Paid, and usually very cheap." }
+        Self { id: "deepseek", name: "DeepSeek", default_base: "https://api.deepseek.com/v1", needs_key: true, color: "#8E9AFF", free_note: "Paid, and usually very cheap.", timeout: ai::AI_TIMEOUT, max_chars: ai::AI_CHARS_PER_REQUEST }
     }
     pub fn openrouter() -> Self {
-        Self { id: "openrouter", name: "OpenRouter", default_base: "https://openrouter.ai/api/v1", needs_key: true, color: "#FF9E7A", free_note: "Pay as you go, with some free models." }
+        Self { id: "openrouter", name: "OpenRouter", default_base: "https://openrouter.ai/api/v1", needs_key: true, color: "#FF9E7A", free_note: "Pay as you go, with some free models.", timeout: ai::AI_TIMEOUT, max_chars: ai::AI_CHARS_PER_REQUEST }
     }
     /// Ollama's default address; LM Studio usually listens on `http://127.0.0.1:1234/v1`.
     pub fn local() -> Self {
-        Self { id: "local", name: "Local model", default_base: "http://127.0.0.1:11434/v1", needs_key: false, color: "#B0BEC5", free_note: "Free. Runs on your own computer." }
+        Self { id: "local", name: "Local model", default_base: "http://127.0.0.1:11434/v1", needs_key: false, color: "#B0BEC5", free_note: "Free. Runs on your own computer.", timeout: LOCAL_TIMEOUT, max_chars: LOCAL_CHARS_PER_REQUEST }
     }
 
     fn base<'a>(&'a self, cfg: &'a EngineConfig) -> &'a str {
@@ -61,6 +65,11 @@ impl OpenAiCompat {
     }
 }
 
+/// A local model may think before answering at under 20 tokens a second, so it gets
+/// more time and less text per request than a hosted one.
+const LOCAL_TIMEOUT: Duration = Duration::from_secs(600);
+const LOCAL_CHARS_PER_REQUEST: usize = 2000;
+
 #[async_trait]
 impl Engine for OpenAiCompat {
     fn id(&self) -> &'static str {
@@ -82,7 +91,7 @@ impl Engine for OpenAiCompat {
         true
     }
     fn max_chars_per_request(&self) -> usize {
-        ai::AI_CHARS_PER_REQUEST
+        self.max_chars
     }
 
     async fn translate(&self, req: &TranslateRequest, cfg: &EngineConfig) -> Result<Vec<String>, EngineError> {
@@ -102,7 +111,8 @@ impl Engine for OpenAiCompat {
                         {"role": "user", "content": user},
                     ],
                 });
-                let v = http::send_json(self.auth(http::client().post(url).json(&body), cfg)).await?;
+                let rb = http::client().post(url).timeout(self.timeout).json(&body);
+                let v = http::send_json(self.auth(rb, cfg)).await?;
                 let msg = v
                     .pointer("/choices/0/message")
                     .ok_or_else(http::bad_shape)?;
@@ -241,6 +251,29 @@ mod tests {
         assert_eq!(engine.translate(&req(&["가"]), &cfg(&server, None, None)).await.unwrap(), vec!["A"]);
         let reqs = server.received_requests().await.unwrap();
         assert!(reqs.iter().all(|r| r.headers.get("authorization").is_none()));
+    }
+
+    #[tokio::test]
+    async fn slow_reply_is_a_timeout() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(reply("[1] A").set_delay(Duration::from_secs(5)))
+            .mount(&server)
+            .await;
+        let mut engine = OpenAiCompat::local();
+        engine.timeout = Duration::from_millis(100);
+        let e = engine.translate(&req(&["가"]), &cfg(&server, None, Some("m"))).await.unwrap_err();
+        assert_eq!(e, EngineError::Timeout);
+    }
+
+    #[test]
+    fn local_gets_more_time_and_smaller_requests() {
+        let local = OpenAiCompat::local();
+        assert_eq!(local.timeout, Duration::from_secs(600));
+        assert_eq!(local.max_chars_per_request(), 2000);
+        let hosted = OpenAiCompat::openai();
+        assert_eq!(hosted.timeout, ai::AI_TIMEOUT);
+        assert_eq!(hosted.max_chars_per_request(), ai::AI_CHARS_PER_REQUEST);
     }
 
     #[tokio::test]

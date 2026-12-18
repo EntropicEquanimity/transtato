@@ -53,6 +53,7 @@ impl Engine for Claude {
                 });
                 let rb = http::client()
                     .post(url)
+                    .timeout(ai::AI_TIMEOUT)
                     .header("x-api-key", key)
                     .header("anthropic-version", "2023-06-01")
                     .json(&body);

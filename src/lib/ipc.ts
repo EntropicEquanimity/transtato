@@ -191,6 +191,7 @@ export type TranslationErrorKind =
   | "rateLimited"
   | "blocked"
   | "network"
+  | "timeout"
   | "badResponse";
 export interface TranslationEvent {
   engineId: string;

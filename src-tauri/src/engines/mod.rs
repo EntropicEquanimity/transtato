@@ -82,6 +82,8 @@ pub enum EngineError {
     RateLimited,
     Blocked,
     Network(String),
+    /// The translator was reached but didn't answer in time.
+    Timeout,
     BadResponse(String),
     /// The user has to finish setting this translator up (plain-language message).
     NeedsSetup(String),
@@ -96,6 +98,7 @@ impl EngineError {
             EngineError::RateLimited => "rateLimited",
             EngineError::Blocked => "blocked",
             EngineError::Network(_) => "network",
+            EngineError::Timeout => "timeout",
             EngineError::BadResponse(_) => "badResponse",
             EngineError::NeedsSetup(_) => "needsSetup",
         }
@@ -118,6 +121,9 @@ impl EngineError {
             }
             EngineError::Network(_) => {
                 "Couldn't reach this translator. Check your internet connection.".to_string()
+            }
+            EngineError::Timeout => {
+                "This translator took too long to answer. Try again, or use a faster model.".to_string()
             }
             EngineError::BadResponse(_) => {
                 "This translator sent back something Transtato couldn't understand.".to_string()

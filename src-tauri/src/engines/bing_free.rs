@@ -141,7 +141,7 @@ async fn open_session(base: &str) -> Result<Session, EngineError> {
     let resp = rb
         .send()
         .await
-        .map_err(|e| EngineError::Network(e.without_url().to_string()))?;
+        .map_err(http::net_err)?;
     let status = resp.status().as_u16();
     let cookie = resp
         .headers()
@@ -154,7 +154,7 @@ async fn open_session(base: &str) -> Result<Session, EngineError> {
     let html = resp
         .text()
         .await
-        .map_err(|e| EngineError::Network(e.without_url().to_string()))?;
+        .map_err(http::net_err)?;
     if status == 429 {
         return Err(EngineError::Blocked);
     }

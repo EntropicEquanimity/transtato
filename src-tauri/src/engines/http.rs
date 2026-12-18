@@ -69,7 +69,7 @@ pub fn status_error(status: u16, body: &str) -> Option<EngineError> {
 }
 
 /// Sends a request and returns `(status, body)`. Transport errors become `Network`
-/// with the URL stripped (URLs can carry keys).
+/// (or `Timeout`) with the URL stripped (URLs can carry keys).
 pub async fn send_raw(rb: reqwest::RequestBuilder) -> Result<(u16, String), EngineError> {
     let resp = rb.send().await.map_err(net_err)?;
     let status = resp.status().as_u16();
@@ -92,7 +92,11 @@ pub async fn send_json(rb: reqwest::RequestBuilder) -> Result<serde_json::Value,
     serde_json::from_str(&body).map_err(|_| EngineError::BadResponse("reply was not JSON".into()))
 }
 
-fn net_err(e: reqwest::Error) -> EngineError {
+pub fn net_err(e: reqwest::Error) -> EngineError {
+    // A connect timeout means the server was never reached, so it stays `Network`.
+    if e.is_timeout() && !e.is_connect() {
+        return EngineError::Timeout;
+    }
     EngineError::Network(e.without_url().to_string())
 }
 
@@ -110,6 +114,24 @@ mod tests {
         assert_eq!(status_error(400, "API key not valid. Please pass"), Some(EngineError::BadKey));
         assert!(matches!(status_error(500, ""), Some(EngineError::BadResponse(_))));
         assert!(matches!(status_error(400, "other"), Some(EngineError::BadResponse(_))));
+    }
+
+    #[tokio::test]
+    async fn timeout_is_not_reported_as_a_connection_failure() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::any())
+            .respond_with(wiremock::ResponseTemplate::new(200).set_delay(Duration::from_secs(5)))
+            .mount(&server)
+            .await;
+        let rb = client().get(server.uri()).timeout(Duration::from_millis(100));
+        let e = send_text(rb).await.unwrap_err();
+        assert_eq!(e, EngineError::Timeout);
+        assert_eq!(e.kind(), "timeout");
+        assert_ne!(e.message(), EngineError::Network(String::new()).message());
+
+        // Nothing listens on port 1: that stays a network error.
+        let e = send_text(client().get("http://127.0.0.1:1/")).await.unwrap_err();
+        assert!(matches!(e, EngineError::Network(_)), "{e:?}");
     }
 
     #[test]
