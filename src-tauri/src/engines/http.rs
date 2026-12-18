@@ -63,7 +63,8 @@ pub fn status_error(status: u16, body: &str) -> Option<EngineError> {
             Some(EngineError::BadKey)
         }
         402 | 456 => Some(EngineError::QuotaExceeded),
-        429 => Some(EngineError::RateLimited),
+        // 503 is "high demand, try again later": the translator is busy, not unreachable.
+        429 | 503 => Some(EngineError::RateLimited),
         other => Some(EngineError::BadResponse(format!("HTTP {other}"))),
     }
 }
@@ -110,6 +111,7 @@ mod tests {
         assert_eq!(status_error(403, ""), Some(EngineError::BadKey));
         assert_eq!(status_error(429, ""), Some(EngineError::RateLimited));
         assert_eq!(status_error(456, ""), Some(EngineError::QuotaExceeded));
+        assert_eq!(status_error(503, ""), Some(EngineError::RateLimited));
         assert_eq!(status_error(400, "API key not valid. Please pass"), Some(EngineError::BadKey));
         assert!(matches!(status_error(500, ""), Some(EngineError::BadResponse(_))));
         assert!(matches!(status_error(400, "other"), Some(EngineError::BadResponse(_))));
