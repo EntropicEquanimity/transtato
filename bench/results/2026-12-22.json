@@ -58,7 +58,7 @@
         "input": 6012,
         "output": 4288
       },
-      "costUsd": 0.012523600000000001,
+      "costUsd": 0.0125236,
       "costBasis": "tokens x listed price"
     },
     {
@@ -100,7 +100,12 @@
     "costUsd": 0.2429825,
     "unjudgedPassages": 0
   },
-  "agreement": null,
+  "agreement": {
+    "rated": 20,
+    "pairs": 18,
+    "agreed": 11,
+    "judgeTies": 0
+  },
   "outputs": [
     {
       "passage": "01-sect-gate",

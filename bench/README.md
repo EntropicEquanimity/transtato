@@ -32,7 +32,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features bench --example bench 
 
 ## Rating the blind sample
 
-The run writes `rating/<date>-sheet.csv`. Open it in a spreadsheet, give each row a score from 1 (unusable) to 5 (publishable as is) in the `score` column, and save as CSV. Don't open the `-key.json` file beside it, which says which engine wrote what. Then:
+The run writes `rating/<date>-sheet.csv`. Open it in a spreadsheet, give each row a score from 1 (unusable) to 5 (publishable as is) in the `score` column (half points such as 3.5 are fine), and save as CSV. Don't open the `-key.json` file beside it, which says which engine wrote what. Then:
 
 ```powershell
 cargo run --manifest-path src-tauri/Cargo.toml --features bench --example bench -- agreement <date> --update-readme
