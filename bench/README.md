@@ -6,7 +6,7 @@ How each Transtato engine does on web-novel text. The runner calls the app's own
 
 `passages/` holds 15 short Chinese passages in cultivation web-novel style, and `glossary.csv` their terms in Transtato's glossary layout. They are original, written for this benchmark, and licensed with the repository (GPL-3.0). No published novel is quoted.
 
-**Status: draft.** The passages were drafted by an AI model and are waiting for correction by a fluent reader. Don't publish results before that.
+**Status: AI-revised, not human-checked.** The passages were drafted by an AI model, then revised by Claude Opus 5.5 on 2026-12-21 for continuity and wording (nine lines in eight passages; see the git history). No fluent human reader has checked them yet, so treat results as provisional.
 
 ## Running it
 
@@ -32,7 +32,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features bench --example bench 
 
 ## Rating the blind sample
 
-The run writes `rating/<date>-sheet.csv`. Open it in a spreadsheet, give each row a score from 1 (unusable) to 5 (publishable as is) in the `score` column, and save as CSV. Don't open the `-key.json` file beside it, which says which engine wrote what. Then:
+The run writes `rating/<date>-sheet.csv`. Open it in a spreadsheet, give each row a score from 1 (unusable) to 5 (publishable as is) in the `score` column (half points such as 3.5 are fine), and save as CSV. Don't open the `-key.json` file beside it, which says which engine wrote what. Then:
 
 ```powershell
 cargo run --manifest-path src-tauri/Cargo.toml --features bench --example bench -- agreement <date> --update-readme

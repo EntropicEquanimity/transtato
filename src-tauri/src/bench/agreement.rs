@@ -120,11 +120,14 @@ pub fn score(sheet: &[u8], key: &str) -> Result<Agreement, String> {
         if value.is_empty() {
             continue;
         }
+        // Half points are allowed; kept as whole half-steps so ties compare exactly.
         let human: u8 = value
-            .parse()
+            .parse::<f64>()
             .ok()
-            .filter(|s| (1..=5).contains(s))
-            .ok_or_else(|| format!("row {id}: the score must be a whole number from 1 to 5"))?;
+            .map(|s| s * 2.0)
+            .filter(|h| h.fract() == 0.0 && (2.0..=10.0).contains(h))
+            .map(|h| h as u8)
+            .ok_or_else(|| format!("row {id}: the score must be 1 to 5, in steps of 0.5"))?;
         let entry = key.get(&id).ok_or_else(|| format!("row {id} is not in the rating key"))?;
         by_passage.entry(entry.passage.as_str()).or_default().push((human, entry.judge_score));
         result.rated += 1;
@@ -232,7 +235,10 @@ mod tests {
         assert_eq!(a, Agreement { rated: 5, pairs: 4, agreed: 2, judge_ties: 1 });
         // A human tie is not a pair.
         assert_eq!(score(b"id,score\nr1,3\nr2,3\n", &key).unwrap().pairs, 0);
-        for bad in ["0", "6", "x", "3.5"] {
+        // Half points order between whole ones.
+        assert_eq!(score(b"id,score\nr4,4.5\nr5,4\n", &key).unwrap().agreed, 0);
+        assert_eq!(score(b"id,score\nr4,3.5\nr5,4\n", &key).unwrap().agreed, 1);
+        for bad in ["0", "6", "x", "3.3", "5.5", "0.5"] {
             assert!(score(format!("id,score\nr1,{bad}\n").as_bytes(), &key).is_err(), "{bad}");
         }
     }
