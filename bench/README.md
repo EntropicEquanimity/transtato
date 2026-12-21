@@ -6,7 +6,7 @@ How each Transtato engine does on web-novel text. The runner calls the app's own
 
 `passages/` holds 15 short Chinese passages in cultivation web-novel style, and `glossary.csv` their terms in Transtato's glossary layout. They are original, written for this benchmark, and licensed with the repository (GPL-3.0). No published novel is quoted.
 
-**Status: draft.** The passages were drafted by an AI model and are waiting for correction by a fluent reader. Don't publish results before that.
+**Status: AI-revised, not human-checked.** The passages were drafted by an AI model, then revised by Claude Opus 5.5 on 2026-12-21 for continuity and wording (nine lines in eight passages; see the git history). No fluent human reader has checked them yet, so treat results as provisional.
 
 ## Running it
 
